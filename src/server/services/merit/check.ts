@@ -119,9 +119,10 @@ export function isMeritCampaign(campaign: string | null | undefined): boolean {
  * toplamına; kampanyaya uymayan ürünü katmayız" — 2 outlet + 2 yeni sezon ise yalnız iki yeni
  * sezonun kampanyalı toplamına %10). null = Merit'e dahil. Saf; test edilir.
  *  - kampanyasız satır — ŞUNLAR DIŞINDA (sahibi 27.11.2026: "kampanyasız etiket fiyatlı yeni sezon ürün Merit
- *    alsın", örn. WM680073KK, WF200010DV): yeni sezon kodu (iki harf + rakam: WM/WF/AF/WB/AB…), 25–30 sezon,
- *    aksesuar (000A…). Eski sezon (10–24) duvar/tasfiye ürünleri, Blink (B-), Flexicare (F-), barkod kodlu bakım
- *    ürünleri, DV (Alışveriş Borç Senedi) Merit almaz. Nebim YUKLE29 ile aynı tanım.
+ *    alsın", örn. WM680073KK, WF200010DV): yeni sezon kodu (iki harf + rakam: WM/WF/AF/WB/AB…) ya da 25–30 sezon.
+ *    Eski sezon (10–24) duvar/tasfiye ürünleri, kampanyasız aksesuar (000A…, çoğu 80 ₺ eski cüzdan — sahibi 27.11:
+ *    "almasın"; güncel aksesuar Birleşik 20/50'de), Blink (B-), Flexicare (F-), barkod kodlu bakım ürünleri, DV
+ *    (Alışveriş Borç Senedi) Merit almaz. Nebim YUKLE29 ile aynı tanım.
  *  - outlet kampanyası (22/23 BOT OUTLET, TASFIYE 1499, 2. CIFTE EK %20 = duvar %60)
  *  - İndirim Kampanyası'nda %60 ve üzeri indirimli ürün
  *  - eski sezon ceket (bordrodaki outlet ceket tanımı: kod ≤ 23 sezon, etiket < 13.000 ₺) —
@@ -130,10 +131,10 @@ export function isMeritCampaign(campaign: string | null | undefined): boolean {
  */
 /** Kampanyasız da olsa Merit alan sezon kodları (Nebim YUKLE29 ile aynı). */
 export const MERIT_NEW_SEASON: [number, number] = [25, 30];
-/** Kampanyasız ürün yine de Merit'e dahil mi: yeni sezon kodu (iki harf + rakam), 25–30 sezon ya da aksesuar. */
+/** Kampanyasız ürün yine de Merit'e dahil mi: yeni sezon kodu (iki harf + rakam) ya da 25–30 sezon. */
 export function meritCampaignlessInScope(itemCode: string | null | undefined): boolean {
   const c = (itemCode ?? "").toUpperCase();
-  if (c.startsWith("000A")) return true;
+  if (c.startsWith("000A")) return false; // kampanyasız aksesuar (sahibi 27.11.2026)
   if (/^[A-Z]{2}\d/.test(c)) return true;
   if (/^\d\d/.test(c)) {
     const season = Number(c.slice(0, 2));
@@ -152,7 +153,8 @@ export function meritOutletReason(l: { item_code?: string | null; price: number;
     .filter((x) => x && !/hediye\s*[cç]eki/.test(x) && !isMeritCampaign(x));
   if (parts.length === 0 && !meritCampaignlessInScope(l.item_code)) {
     const season = /^\d\d/.test(l.item_code ?? "") ? Number((l.item_code ?? "").slice(0, 2)) : null;
-    return season != null && season >= 10 && season <= 24 ? "eski sezon kampanyasız" : "kampanyasız bakım / diğer";
+    if (season != null && season >= 10 && season <= 24) return "eski sezon kampanyasız";
+    return (l.item_code ?? "").toUpperCase().startsWith("000A") ? "kampanyasız aksesuar" : "kampanyasız bakım / diğer";
   }
   if (parts.length > 0 && parts.some((x) => /outlet|tasfiye|[cç]ifte\s*ek/.test(x))) return "outlet kampanyası";
   const gross = l.price * l.qty;

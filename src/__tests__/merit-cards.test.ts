@@ -155,7 +155,8 @@ describe("Merit kapsamı: yeni sezon kampanyalı ürünler, outlet hariç (sahib
     expect(meritOutletReason(L("WF200010DV", 11899.99, 0, null))).toBeNull();
     expect(meritOutletReason(L("26PBD274018", 3749.99, 0, null))).toBeNull();
     expect(meritOutletReason(L("25WFD1", 4999.99, 0, null))).toBeNull();
-    expect(meritOutletReason(L("000A2C35156F", 199.99, 0, null))).toBeNull();
+    expect(meritOutletReason(L("000A2D701418", 80, 0, null))).toBe("kampanyasız aksesuar"); // 80 ₺ eski cüzdan (27.11 karar)
+    expect(meritOutletReason(L("000A2D310718", 1899.99, 950, "BIRLESIK 20/50 KAMPANYA"))).toBeNull(); // kampanyalı aksesuar alır
     expect(meritOutletReason(L("21WGD5921NC", 8999.99, 0, null))).toBe("eski sezon kampanyasız");
     expect(meritOutletReason(L("AF230009DS", 7499.99, 0, null))).toBeNull(); // kadın ayakkabı yeni kod
     expect(meritOutletReason(L("WB240002SFT", 5319.99, 0, null))).toBeNull(); // kadın çanta yeni kod
