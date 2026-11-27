@@ -157,6 +157,13 @@ describe("Merit kapsamı: yeni sezon kampanyalı ürünler, outlet hariç (sahib
     expect(meritOutletReason(L("25WFD1", 4999.99, 0, null))).toBeNull();
     expect(meritOutletReason(L("000A2C35156F", 199.99, 0, null))).toBeNull();
     expect(meritOutletReason(L("21WGD5921NC", 8999.99, 0, null))).toBe("eski sezon kampanyasız");
+    expect(meritOutletReason(L("AF230009DS", 7499.99, 0, null))).toBeNull(); // kadın ayakkabı yeni kod
+    expect(meritOutletReason(L("WB240002SFT", 5319.99, 0, null))).toBeNull(); // kadın çanta yeni kod
+    // bakım ürünleri / ürün dışı kalemler Merit almaz (27.11 YUKLE29 önizlemesi)
+    expect(meritOutletReason(L("B-8940", 220, 0, null))).toBe("kampanyasız bakım / diğer");
+    expect(meritOutletReason(L("F-6050", 350, 0, null))).toBe("kampanyasız bakım / diğer");
+    expect(meritOutletReason(L("DV", 1000, 0, null))).toBe("kampanyasız bakım / diğer");
+    expect(meritOutletReason(L("8681558498482", 220, 0, null))).toBe("kampanyasız bakım / diğer");
     expect(meritOutletReason(L("22WBT1", 4999.99, 2500, "22/23 BOT OUTLET - 2499,99 / 2. VE SONRAKI BOTA 500 TL"))).toBe("outlet kampanyası");
     expect(meritOutletReason(L("26SFT1", 3899.99, 0, "TASFIYE 1499 SABIT FIYAT KAMPANYASI"))).toBe("outlet kampanyası");
     expect(meritOutletReason(L("25WFT697218", 9399.99, 600, "2. CIFTE EK %20"))).toBe("outlet kampanyası");
