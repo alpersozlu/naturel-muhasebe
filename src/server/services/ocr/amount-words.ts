@@ -89,6 +89,9 @@ function wordsToInt(letters: string): number | null {
 export function parseTurkishAmountWords(text: string | null | undefined): number | null {
   if (!text) return null;
   let s = normalizeTr(text);
+  // "…YETMİŞİKİ,DOKUZ" (Orange Park: 2.772,09) — virgülden sonraki yazı 9 mu
+  // 09 mu 90 mı belli değil; tahmin etmektense güvenme.
+  if (/,\s*[a-z]|\bvirgul\b/.test(s)) return null;
   // Kuruş rakamla: "%00", "%50", "50 kurus", "50 kr"
   let kurus: number | null = null;
   const pct = s.match(/%\s*(\d{1,2})/);

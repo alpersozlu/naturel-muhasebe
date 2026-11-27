@@ -72,12 +72,14 @@ export function reconcileExpenseAmount(input: ExpenseAmountInput): ExpenseAmount
       // çelişkide karar insana kalır — sistem sessizce seçmez.
       const backsWords = placeVals.filter((v) => near(v, words)).length;
       const backsModel = input.amount == null ? 0 : placeVals.filter((v) => near(v, input.amount!)).length;
+      // Geçici tutar RAKAM: model boş "Yazı ile" satırına yazı da uydurabiliyor
+      // (Erdal Fındık 1416: üç yerde 1.190, uydurma yazı "bin doksan").
       if (backsWords === 0 && backsModel >= 2) {
         return {
-          amount: words,
-          source: "words",
+          amount: input.amount,
+          source: "model",
           needs_review: true,
-          note: `Yazıyla tutar ${fmt(words)} diyor ama belgede iki yer ${fmt(input.amount!)} diyor. Doğru tutarı onaylayın.`,
+          note: `Belgede iki yer ${fmt(input.amount!)} diyor ama yazıyla tutar ${fmt(words)} okundu. Doğru tutarı onaylayın.`,
           candidates,
         };
       }

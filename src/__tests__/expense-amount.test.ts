@@ -84,3 +84,15 @@ describe("27.11.2026 vakaları — sistem çelişkide sessizce seçmez", () => {
     expect(r).toMatchObject({ amount: 2200, source: "words", needs_review: false });
   });
 });
+
+describe("uydurma / belirsiz yazı rakamı ezmez", () => {
+  it("Erdal Fındık 1416: üç yerde 1.190, yazı satırı boşken model 'bin doksan' uydurdu → 1.190 kalır, onay", () => {
+    const r = reconcileExpenseAmount({ amount: 1190, amount_in_words: "bin doksan", line_total: 1190, subtotal: 1190, grand_total: 1190 });
+    expect(r).toMatchObject({ amount: 1190, source: "model", needs_review: true });
+    expect(r.candidates).toEqual(expect.arrayContaining([1090, 1190]));
+  });
+  it("virgüllü yazı (Orange Park 2.772,09) çözülmez → rakam kalır", () => {
+    const r = reconcileExpenseAmount({ amount: 2772.09, amount_in_words: "İKİBİNYEDİYÜZYETMİŞİKİ,DOKUZ", grand_total: 2772.09 });
+    expect(r).toMatchObject({ amount: 2772.09, needs_review: false });
+  });
+});

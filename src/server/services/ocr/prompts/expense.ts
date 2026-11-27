@@ -113,6 +113,10 @@ Tutarın üstünü çizen uzun kalem izi, rakamın başına fazladan bir çizgi
 ekleyip 2'yi 7 gibi gösterebilir (13.11.2026 Derimod Lefkoşa: 2.200 ₺'lik
 terzi faturası 7.200 ₺ okundu).
 
+"Yazı ile" / "YALNIZ" satırı BOŞSA amount_in_words = null. Yazıyı ASLA
+rakamdan türetme ya da tahmin etme: yalnız belgede gerçekten YAZILI olan
+kelimeleri aynen aktar (ör. "BİNYEDİYÜZDOKSANDOKUZ TL DOKSAN Krş").
+
 Rakamı okurken birden çok ihtimal varsa ve hangisi olduğundan emin
 DEĞİLSEN: en olası değeri amount'a yaz, "amount_ambiguous" alanını true yap
 ve check_notes'ta hangi rakamların karıştığını söyle.
