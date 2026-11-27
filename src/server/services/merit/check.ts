@@ -118,13 +118,18 @@ export function isMeritCampaign(campaign: string | null | undefined): boolean {
  * Merit'in KAPSAMADIĞI satır (sahibi 27.11.2026: "yeni sezon aktif kampanyasının üstüne %10,
  * toplamına; kampanyaya uymayan ürünü katmayız" — 2 outlet + 2 yeni sezon ise yalnız iki yeni
  * sezonun kampanyalı toplamına %10). null = Merit'e dahil. Saf; test edilir.
- *  - kampanyasız satır (eski sezon duvar/tasfiye sabit fiyatlı ürünler)
+ *  - ESKİ SEZON kampanyasız satır (kod 10–24 sezonla başlar; duvar/tasfiye sabit fiyatlı ürünler). Kampanyasız
+ *    YENİ SEZON (harfle başlayan yeni kod, 25–26 sezon) ve aksesuar (000A…) Merit'e DAHİL (sahibi 27.11.2026:
+ *    "kampanyasız etiket fiyatlı yeni sezon ürün Merit alsın" — örn. WM680073KK, WF200010DV)
  *  - outlet kampanyası (22/23 BOT OUTLET, TASFIYE 1499, 2. CIFTE EK %20 = duvar %60)
  *  - İndirim Kampanyası'nda %60 ve üzeri indirimli ürün
  *  - eski sezon ceket (bordrodaki outlet ceket tanımı: kod ≤ 23 sezon, etiket < 13.000 ₺) —
  *    örn. 27.11.2026 Lefkoşa 1-R-7-96871 GALA 19WGM58207B "ceket outlet"
  * Hediye çeki / Merit kampanya adları kampanyadan sayılmaz.
  */
+/** Kampanyasızsa outlet sayılan sezon kodları (Nebim YUKLE29 ile aynı). */
+export const MERIT_OLD_SEASON: [number, number] = [10, 24];
+
 export function meritOutletReason(l: { item_code?: string | null; price: number; qty: number; line_disc: number; campaign?: string | null }): string | null {
   // Nebim adları büyük harf ve noktasız yazılabiliyor ("TASFIYE" → tr küçük "tasfıye") → ı = i
   const parts = (l.campaign ?? "")
@@ -133,8 +138,11 @@ export function meritOutletReason(l: { item_code?: string | null; price: number;
     .split("|")
     .map((x) => x.trim())
     .filter((x) => x && !/hediye\s*[cç]eki/.test(x) && !isMeritCampaign(x));
-  if (parts.length === 0) return "kampanyasız";
-  if (parts.some((x) => /outlet|tasfiye|[cç]ifte\s*ek/.test(x))) return "outlet kampanyası";
+  if (parts.length === 0) {
+    const season = /^\d\d/.test(l.item_code ?? "") ? Number((l.item_code ?? "").slice(0, 2)) : null;
+    if (season != null && season >= MERIT_OLD_SEASON[0] && season <= MERIT_OLD_SEASON[1]) return "eski sezon kampanyasız";
+  }
+  if (parts.length > 0 && parts.some((x) => /outlet|tasfiye|[cç]ifte\s*ek/.test(x))) return "outlet kampanyası";
   const gross = l.price * l.qty;
   if (parts.some((x) => x.includes("indirim kampanyas")) && gross > 0 && l.line_disc / gross >= 0.595) return "%60+ indirimli";
   if (isOutletJacket(l.item_code, l.price)) return "eski sezon ceket";

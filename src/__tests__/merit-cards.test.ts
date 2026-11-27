@@ -149,13 +149,20 @@ describe("Merit kapsamı: yeni sezon kampanyalı ürünler, outlet hariç (sahib
     expect(meritOutletReason(L("19WGM58207B", 8999.99, 4000, "İndirim Kampanyası"))).toBe("eski sezon ceket"); // GALA, 'ceket outlet'
     expect(meritOutletReason(L("26SFD6003FT", 6899.99, 2100, "İndirim Kampanyası"))).toBeNull();
     expect(meritOutletReason(L("000A2D310718", 1899.99, 950, "BIRLESIK 20/50 KAMPANYA"))).toBeNull();
-    expect(meritOutletReason(L("24WFD130118", 1999.99, 0, null))).toBe("kampanyasız");
+    expect(meritOutletReason(L("24WFD130118", 1999.99, 0, null))).toBe("eski sezon kampanyasız");
+    // kampanyasız YENİ SEZON ve aksesuar Merit'e dahil (sahibi 27.11.2026)
+    expect(meritOutletReason(L("WM680073KK", 10649.99, 0, null))).toBeNull();
+    expect(meritOutletReason(L("WF200010DV", 11899.99, 0, null))).toBeNull();
+    expect(meritOutletReason(L("26PBD274018", 3749.99, 0, null))).toBeNull();
+    expect(meritOutletReason(L("25WFD1", 4999.99, 0, null))).toBeNull();
+    expect(meritOutletReason(L("000A2C35156F", 199.99, 0, null))).toBeNull();
+    expect(meritOutletReason(L("21WGD5921NC", 8999.99, 0, null))).toBe("eski sezon kampanyasız");
     expect(meritOutletReason(L("22WBT1", 4999.99, 2500, "22/23 BOT OUTLET - 2499,99 / 2. VE SONRAKI BOTA 500 TL"))).toBe("outlet kampanyası");
     expect(meritOutletReason(L("26SFT1", 3899.99, 0, "TASFIYE 1499 SABIT FIYAT KAMPANYASI"))).toBe("outlet kampanyası");
     expect(meritOutletReason(L("25WFT697218", 9399.99, 600, "2. CIFTE EK %20"))).toBe("outlet kampanyası");
     expect(meritOutletReason(L("26SFT698818", 9999.99, 6200, "İndirim Kampanyası"))).toBe("%60+ indirimli");
     expect(meritOutletReason(L("26SFD6003FT", 6899.99, 2790, "İndirim Kampanyası | MERİT KAMPANYASI"))).toBeNull();
-    expect(meritOutletReason(L("24WFD1", 1999.99, 0, "DERIMOD HEDIYE CEKI KULLANIMI"))).toBe("kampanyasız");
+    expect(meritOutletReason(L("24WFD1", 1999.99, 0, "DERIMOD HEDIYE CEKI KULLANIMI"))).toBe("eski sezon kampanyasız");
   });
   it("sahibinin örneği: 2 outlet + 2 yeni sezon (kampanyalı toplam 7.000) → %10 = 700, outlet katılmaz", () => {
     const r = extraCheck(false, 7000 + 2 * 2499.99, 700, 7000);
