@@ -16,6 +16,14 @@ describe("parseTurkishAmountWords", () => {
     expect(parseTurkishAmountWords("YETMİŞYEDİ")).toBe(77);
     expect(parseTurkishAmountWords("iki yüz kırk üç bin beş yüz TL 25 kuruş")).toBe(243500.25);
   });
+  it("kuruş TL'den sonra yazıyla (27.11.2026 Kemal Deniz: 1.889 değil 1.799,90)", () => {
+    expect(parseTurkishAmountWords("YALNIZ BİNYEDİYÜZDOKSANDOKUZ TL DOKSAN Krş")).toBe(1799.9);
+    expect(parseTurkishAmountWords("BinYediYüzDoksanDokuz TL Doksan Kr")).toBe(1799.9);
+    expect(parseTurkishAmountWords("YALNIZ BİNÜÇYÜZOTUZALTI TL ALTMIŞBEŞ Krş")).toBe(1336.65);
+    expect(parseTurkishAmountWords("DörtBinDörtYüzYirmiYedi TL DoksanYedi Kr")).toBe(4427.97);
+    expect(parseTurkishAmountWords("Yalnız Beş Yüz Türk Lirası")).toBe(500);
+    expect(parseTurkishAmountWords("BİNİKİYÜZALTMIŞ TL")).toBe(1260);
+  });
   it("çözülemeyen metin null", () => {
     expect(parseTurkishAmountWords("GİDEN FAST")).toBeNull();
     expect(parseTurkishAmountWords("")).toBeNull();

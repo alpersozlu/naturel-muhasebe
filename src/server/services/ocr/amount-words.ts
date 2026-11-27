@@ -48,26 +48,8 @@ export function normalizeTr(s: string): string {
     .replace(/û/g, "u");
 }
 
-/**
- * "ÜÇBİNYÜZ %00" → 3100 · "ONBEŞBİNALTIYÜZELLİ %50" → 15650.5 ·
- * "BİRMİLYONİKİYÜZBİN" → 1200000. Çözülemezse null.
- */
-export function parseTurkishAmountWords(text: string | null | undefined): number | null {
-  if (!text) return null;
-  let s = normalizeTr(text);
-  // Kuruş: "%00", "%50", "50 kurus", "virgul elli" gibi
-  let kurus = 0;
-  const pct = s.match(/%\s*(\d{1,2})/);
-  if (pct) kurus = Number(pct[1]);
-  const kr = s.match(/(\d{1,2})\s*kurus/);
-  if (!pct && kr) kurus = Number(kr[1]);
-  // "y/(tl)", "tl", "lira", "turk lirasi", "yalniz", "kurus", "sadece" gibi dolguları at
-  s = s
-    .replace(/y\s*\/\s*\(?\s*tl\s*\)?/g, " ")
-    .replace(/\b(turk lirasi|lirasi|lira|tl|try|yalniz|sadece|kurus|krs)\b/g, " ")
-    .replace(/%\s*\d{1,2}/g, " ")
-    .replace(/\d{1,2}\s*kurus/g, " ");
-  const letters = s.replace(/[^a-z]/g, "");
+/** Yalnız harflerden oluşan sayı yazısı → tamsayı ("binyediyuzdoksandokuz" → 1799). Çözülemezse null. */
+function wordsToInt(letters: string): number | null {
   if (!letters) return null;
   // Açgözlü, en uzun eşleşme ile parçala
   const tokens: number[] = [];
@@ -91,7 +73,59 @@ export function parseTurkishAmountWords(text: string | null | undefined): number
       current = 0;
     }
   }
-  return Math.round((total + current + kurus / 100) * 100) / 100;
+  return total + current;
+}
+
+/**
+ * "ÜÇBİNYÜZ %00" → 3100 · "ONBEŞBİNALTIYÜZELLİ %50" → 15650.5 ·
+ * "BİRMİLYONİKİYÜZBİN" → 1200000 ·
+ * "YALNIZ BİNYEDİYÜZDOKSANDOKUZ TL DOKSAN Krş" → 1799.90. Çözülemezse null.
+ *
+ * KURUŞ AYRI OKUNUR (27.11.2026, Kemal Deniz fişi): "TL"den SONRAKİ kelimeler
+ * kuruştur. Eskiden para birimi kelimesi silinip her şey birleştiriliyordu;
+ * "…DOKSANDOKUZ TL DOKSAN Krş" 1.799,90 yerine 1.889 çıktı ve yazı rakamdan
+ * üstün sayıldığı için doğru okunan tutarı bozdu.
+ */
+export function parseTurkishAmountWords(text: string | null | undefined): number | null {
+  if (!text) return null;
+  let s = normalizeTr(text);
+  // Kuruş rakamla: "%00", "%50", "50 kurus", "50 kr"
+  let kurus: number | null = null;
+  const pct = s.match(/%\s*(\d{1,2})/);
+  if (pct) kurus = Number(pct[1]);
+  const kr = s.match(/(\d{1,2})\s*(kurus|krs|kr)\b/);
+  if (kurus == null && kr) kurus = Number(kr[1]);
+  s = s
+    .replace(/y\s*\/\s*\(?\s*tl\s*\)?/g, " tl ")
+    .replace(/%\s*\d{1,2}/g, " ")
+    .replace(/\d{1,2}\s*(kurus|krs|kr)\b/g, " ")
+    .replace(/\b(yalniz|sadece)\b/g, " ");
+  // Lira ↔ kuruş ayrımı: ilk para birimi kelimesi (tl / try / lira / türk lirası).
+  const cur = s.match(/\b(turk lirasi|lirasi|lira|tl|try)\b/);
+  let liraPart = s;
+  let kurusPart = "";
+  if (cur && cur.index != null) {
+    liraPart = s.slice(0, cur.index);
+    kurusPart = s.slice(cur.index + cur[0].length);
+  }
+  const strip = (t: string) =>
+    t.replace(/\b(turk lirasi|lirasi|lira|tl|try|kurus|krs|kr)\b/g, " ").replace(/[^a-z]/g, "");
+  // Halkbank "Y/(TL) ÜÇBİNYÜZ %00": para birimi tutarın ÖNÜNDE — o zaman arkası liradır.
+  if (!strip(liraPart)) {
+    liraPart = kurusPart;
+    kurusPart = "";
+  }
+  const lira = wordsToInt(strip(liraPart));
+  if (lira == null) return null;
+  if (kurus == null) {
+    const kLetters = strip(kurusPart);
+    if (kLetters) {
+      const k = wordsToInt(kLetters);
+      if (k == null || k > 99) return null; // kuruş kısmı çözülemiyor — güvenme
+      kurus = k;
+    } else kurus = 0;
+  }
+  return Math.round((lira + kurus / 100) * 100) / 100;
 }
 
 /**

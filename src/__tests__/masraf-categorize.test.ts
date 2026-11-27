@@ -23,8 +23,15 @@ describe("masraf kategorize — kasa kalemleri (gerçek Ekim 2026 örnekleri)", 
     expect(categorizeExpense({ category: "stationery", vendor: "OYAK Ordu Pazarları", description: "zımba teli a4" }).category).toBe("MARKET");
   });
   it("temizlik / terzi / kırtasiye / diğer", () => {
-    expect(categorizeExpense({ category: "cleaning", vendor: "Murat Okur", description: "cam temizliği" }).category).toBe("TEMIZLIK");
-    expect(categorizeExpense({ category: "maintenance", vendor: "Murat Okur", description: "cam temizligi ücreti" }).category).toBe("TEMIZLIK");
+    // Sahibi 19.11.2026: cam temizliği / camcı = DİĞER (temizlik değil)
+    expect(categorizeExpense({ category: "cleaning", vendor: "Murat Okur", description: "cam temizliği" }).category).toBe("DIGER");
+    expect(categorizeExpense({ category: "maintenance", vendor: "Murat Okur", description: "cam temizligi ücreti" }).category).toBe("DIGER");
+    // Terziler: Metin Göçer (Lefkoşa), Tuncay Kababıyık (Girne), Senem Dervişoğlu (Mağusa)
+    expect(categorizeExpense({ category: "other", vendor: "Metin Göçer", description: "KKTC faturası" }).category).toBe("TERZI");
+    expect(categorizeExpense({ category: null, vendor: "Senem Dervişoğlu", description: "Muhtelif" }).category).toBe("TERZI");
+    // Elektrik yalnız Kıb-Tek; elektrikçi malzemesi DİĞER
+    expect(categorizeExpense({ category: "electricity", vendor: "Halil & Doğan Elektrik", description: "Exit sajacks (elektrik malzemesi)" }).category).toBe("DIGER");
+    expect(categorizeExpense({ category: "electricity", vendor: "KIB-TEK", description: "" }).category).toBe("ELEKTRIK");
     expect(categorizeExpense({ category: "supplies", vendor: "Lucky Brothers Trading Ltd.", description: "wc temizliği için eldiven alındı" }).category).toBe("TEMIZLIK");
     expect(categorizeExpense({ category: "tailor", vendor: "Metin Göçer", description: "92x200=18400" }).category).toBe("TERZI");
     expect(categorizeExpense({ category: "tailor", description: "" }).category).toBe("TERZI");

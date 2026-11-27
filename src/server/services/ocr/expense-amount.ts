@@ -30,6 +30,11 @@ export type ExpenseAmountResult = {
   /** Tutar şüpheli: okumalar çelişiyor ya da model emin değil. */
   needs_review: boolean;
   note: string | null;
+  /**
+   * Belgede okunan birbirinden FARKLI tutarlar (yazı, kalem, ara/genel toplam).
+   * needs_review iken mağaza bunlardan birini tek tıkla onaylar (27.11.2026).
+   */
+  candidates?: number[];
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -49,9 +54,33 @@ export function reconcileExpenseAmount(input: ExpenseAmountInput): ExpenseAmount
   add(input.grand_total, "genel toplam");
   add(raw, "yazılı hâli");
 
+  // Onay için gösterilecek farklı tutarlar.
+  const candidates: number[] = [];
+  for (const v of [words, input.line_total, input.subtotal, input.grand_total, input.amount]) {
+    if (v != null && Number.isFinite(v) && v > 0 && !candidates.some((c) => near(c, v))) candidates.push(r2(v));
+  }
+  const placeVals = [input.line_total, input.subtotal, input.grand_total].filter(
+    (v): v is number => v != null && Number.isFinite(v) && v > 0
+  );
+
   // 1) Yazıyla tutar bağımsız kaynaktır.
   if (words != null && words > 0) {
     if (input.amount == null || !near(words, input.amount)) {
+      // KORUMA (27.11.2026): yazı tek başına rakamları EZMEZ, belgede İKİ yer
+      // rakamı doğruluyorsa. Kemal Deniz fişi 1.799,90 doğru okunmuştu; yazı
+      // çözücüsündeki kuruş hatası 1.889 dedi ve doğru rakamı bozdu. Böyle bir
+      // çelişkide karar insana kalır — sistem sessizce seçmez.
+      const backsWords = placeVals.filter((v) => near(v, words)).length;
+      const backsModel = input.amount == null ? 0 : placeVals.filter((v) => near(v, input.amount!)).length;
+      if (backsWords === 0 && backsModel >= 2) {
+        return {
+          amount: words,
+          source: "words",
+          needs_review: true,
+          note: `Yazıyla tutar ${fmt(words)} diyor ama belgede iki yer ${fmt(input.amount!)} diyor. Doğru tutarı onaylayın.`,
+          candidates,
+        };
+      }
       return {
         amount: words,
         source: "words",
@@ -84,15 +113,18 @@ export function reconcileExpenseAmount(input: ExpenseAmountInput): ExpenseAmount
   const tie = groups.length > 1 && groups[1] && top!.froms.length === groups[1]!.froms.length;
 
   if (groups.length > 1 && !tie && top) {
-    // Yerler çelişiyor ama bir çoğunluk var.
+    // Yerler çelişiyor. Çoğunluk GEÇİCİ tutar olur ama karar insana kalır
+    // (27.11.2026, Erdal Fındık 470 ₺: model kalem satırını 470, ara ve genel
+    // toplamı 620 okudu — aynı el yazısından gelen hatalar birbirini "doğruladı",
+    // çoğunluk yanlış rakamı seçti). Geçmişte faturaların ~%10'unda çıkar.
     const others = groups.slice(1);
     const note =
-      `Belgede tutar birkaç yerde geçiyor: ${fmt(top.v)} (${top.froms.join(", ")}) ↔ ` +
-      `${others.map((o) => `${fmt(o.v)} (${o.froms.join(", ")})`).join(", ")}. Çoğunluk esas alındı.`;
+      `Belgede tutar birkaç yerde geçiyor ve tutmuyor: ${fmt(top.v)} (${top.froms.join(", ")}) ↔ ` +
+      `${others.map((o) => `${fmt(o.v)} (${o.froms.join(", ")})`).join(", ")}. Doğru tutarı onaylayın.`;
     if (input.amount == null || !near(top.v, input.amount)) {
-      return { amount: top.v, source: "majority", needs_review: false, note };
+      return { amount: top.v, source: "majority", needs_review: true, note, candidates };
     }
-    return { amount: input.amount, source: "model", needs_review: false, note };
+    return { amount: input.amount, source: "model", needs_review: true, note, candidates };
   }
   if (tie) {
     return {
@@ -102,7 +134,8 @@ export function reconcileExpenseAmount(input: ExpenseAmountInput): ExpenseAmount
       note:
         "Tutar okumaları çelişiyor: " +
         groups.map((g) => `${fmt(g.v)} (${g.froms.join(", ")})`).join(" ↔ ") +
-        ". Doğru tutarı kontrol edin.",
+        ". Doğru tutarı onaylayın.",
+      candidates,
     };
   }
 
@@ -129,6 +162,7 @@ export function reconcileExpenseAmount(input: ExpenseAmountInput): ExpenseAmount
   return {
     amount: input.amount ?? top?.v ?? null,
     source: "model",
+    ...(ambiguous && !agree ? { candidates } : {}),
     needs_review: ambiguous && !agree,
     note:
       ambiguous && !agree

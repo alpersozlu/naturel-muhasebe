@@ -420,6 +420,14 @@ export function UploadList({ storeId, date }: { storeId: string; date: string })
     },
     onError: (e) => toast.error(e.message),
   });
+  // Fatura tutarı okumaları çelişti: mağaza doğru tutarı onaylar (27.11.2026).
+  const confirmAmount = trpc.upload.confirmExpenseAmount.useMutation({
+    onSuccess: () => {
+      toast.success("Tutar onaylandı");
+      utils.upload.listForStoreDate.invalidate({ store_id: storeId, date });
+    },
+    onError: (e) => toast.error(e.message),
+  });
   const fixReceipt = trpc.upload.fixReceiptAmount.useMutation({
     onSuccess: () => {
       toast.success("Tutar alındı, dekont yeniden okunuyor");
@@ -566,6 +574,12 @@ export function UploadList({ storeId, date }: { storeId: string; date: string })
                       }
                     : undefined
                 }
+                onConfirmAmount={
+                  u.type === "expense" && (u.status === "parsed" || u.status === "confirmed")
+                    ? (amount: number) => confirmAmount.mutate({ id: u.id, amount })
+                    : undefined
+                }
+                confirmingAmount={confirmAmount.isPending}
                 onFixReceiptAmount={
                   isAdmin && u.type === "bank_receipt" && u.status !== "pending" && u.status !== "processing"
                     ? () => {
@@ -776,6 +790,8 @@ function UploadRowItem({
   onRetry,
   onReread,
   onFixReceiptAmount,
+  onConfirmAmount,
+  confirmingAmount,
   onForwardIskonto,
   forwardingIskonto,
   onReviewAuthenticity,
@@ -797,6 +813,8 @@ function UploadRowItem({
   onReread?: () => void;
   /** Admin only, bank receipts: write the transfer amount by hand and re-read. */
   onFixReceiptAmount?: () => void;
+  onConfirmAmount?: (amount: number) => void;
+  confirmingAmount?: boolean;
   /** Admin only: hand the dealer report to the discount-control system (again). */
   onForwardIskonto?: () => void;
   forwardingIskonto?: boolean;
@@ -872,7 +890,7 @@ function UploadRowItem({
 
         {/* ORTA: Key fields (dikey ayraçlar) */}
         <div className="hidden lg:flex items-center border-l border-r border-border/60 px-5 flex-1 min-w-0">
-          <ParsedFields upload={upload} expectedDate={expectedDate} />
+          <ParsedFields upload={upload} expectedDate={expectedDate} onConfirmAmount={onConfirmAmount} confirmingAmount={confirmingAmount} />
         </div>
 
         {/* SAĞ: BIG amount + actions */}
@@ -967,7 +985,7 @@ function UploadRowItem({
 
       {/* MOBİL: Key fields aşağıda */}
       <div className="lg:hidden mt-3 pt-3 border-t border-border/40">
-        <ParsedFields upload={upload} expectedDate={expectedDate} />
+        <ParsedFields upload={upload} expectedDate={expectedDate} onConfirmAmount={onConfirmAmount} confirmingAmount={confirmingAmount} />
       </div>
 
       {/* Z onay kapı paneli (sadece Z için) */}
@@ -1223,9 +1241,13 @@ function getHeroAmount(
 function ParsedFields({
   upload,
   expectedDate,
+  onConfirmAmount,
+  confirmingAmount,
 }: {
   upload: UploadRow;
   expectedDate?: string;
+  onConfirmAmount?: (amount: number) => void;
+  confirmingAmount?: boolean;
 }) {
   if (upload.pos_slips && upload.pos_slips.length > 0) {
     // Her banka kendi satırında: ortak terminal slibinde iki banka görünür,
@@ -1317,7 +1339,21 @@ function ParsedFields({
       : "—";
     // El yazısı faturada tutar birkaç yerde geçer; okumalar çelişti ya da
     // düzeltildiyse sebebini burada söyle (16.11.2026).
-    const p = upload.parsed_data_json as { amount_note?: string | null; amount_needs_review?: boolean } | null;
+    const p = upload.parsed_data_json as {
+      amount_note?: string | null;
+      amount_needs_review?: boolean;
+      amount_candidates?: number[] | null;
+    } | null;
+    const askOther = () => {
+      const raw = window.prompt("Faturadaki doğru tutar (₺), ör. 470 ya da 1.799,90:");
+      if (raw == null) return;
+      const n = Number(raw.trim().replace(/\./g, "").replace(",", "."));
+      if (!Number.isFinite(n) || n <= 0) {
+        toast.error("Tutar anlaşılamadı");
+        return;
+      }
+      onConfirmAmount?.(Math.round(n * 100) / 100);
+    };
     return (
       <div className="w-full space-y-2">
         <div className="grid grid-cols-3 gap-4 w-full">
@@ -1337,6 +1373,27 @@ function ParsedFields({
             {p.amount_needs_review ? "⚠ " : ""}
             {p.amount_note}
           </p>
+        ) : null}
+        {p?.amount_needs_review && onConfirmAmount ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 ring-1 ring-amber-200">
+            <span className="text-sm font-medium text-amber-900">Faturadaki doğru tutar hangisi?</span>
+            {(p.amount_candidates ?? []).map((c) => (
+              <Button
+                key={c}
+                size="sm"
+                variant="outline"
+                className="h-8 bg-white tabular-nums"
+                disabled={confirmingAmount}
+                onClick={() => onConfirmAmount(c)}
+              >
+                {TRY_FMT.format(c)} ₺
+              </Button>
+            ))}
+            <Button size="sm" variant="ghost" className="h-8" disabled={confirmingAmount} onClick={askOther}>
+              Başka tutar
+            </Button>
+            <span className="w-full text-xs text-amber-800">Tutar onaylanmadan gün kilitlenemez.</span>
+          </div>
         ) : null}
       </div>
     );

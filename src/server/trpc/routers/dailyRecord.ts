@@ -160,6 +160,27 @@ export const dailyRecordRouter = router({
         }
       }
 
+      // Fatura tutarı okumaları çelişti ve mağaza doğru tutarı henüz onaylamadı
+      // (sahibi, 27.11.2026). Yanlış tutar kasaya girmesin diye gün bekler.
+      if (!isAdmin(ctx.user)) {
+        const unconfirmed = await ctx.prisma.upload.count({
+          where: {
+            type: "expense",
+            status: { in: ["parsed", "confirmed"] },
+            parsed_data_json: { path: ["amount_needs_review"], equals: true },
+            daily_record: dr.merge_group_id ? { merge_group_id: dr.merge_group_id } : { id: dr.id },
+          },
+        });
+        if (unconfirmed > 0) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Tutarı onay bekleyen fatura var: faturadaki tutar birkaç yerde farklı okundu. " +
+              "Fatura kartındaki doğru tutara basın, sonra günü kilitleyin.",
+          });
+        }
+      }
+
       // A document flagged by the authenticity screening waits for an admin.
       // Until then only an admin can close the day.
       if (!isAdmin(ctx.user)) {

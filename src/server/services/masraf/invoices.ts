@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { deleteFromStorage, downloadFromStorage, uploadBufferToStorage } from "@/server/services/storage";
+import { reconcileExpenseAmount } from "@/server/services/ocr/expense-amount";
 import { parseExpense } from "@/server/services/ocr/parsers/expense";
 import { resolveDocumentDate } from "@/server/services/ocr/resolve-doc-date";
 import { convertToTRY } from "@/server/services/fx/kktcmb";
@@ -256,6 +257,10 @@ export async function readInvoice(prisma: PrismaClient, id: string) {
     if (!parsed.is_expense) {
       return prisma.masrafInvoice.update({ where: { id }, data: { ocr_status: "failed", ocr_error: parsed.rejection_reason ?? "Bu bir fatura/makbuz gibi görünmüyor", ocr_json: raw as object } });
     }
+    // Mağaza yüklemesindeki tutar uzlaştırması burada da (27.11.2026): yazıyla
+    // tutar, kalem / ara / genel toplam karşılaştırılır; çelişkide gözden geçir.
+    const rec = reconcileExpenseAmount(parsed);
+    if (rec.amount != null) parsed.amount = rec.amount;
     if (parsed.amount == null) {
       return prisma.masrafInvoice.update({ where: { id }, data: { ocr_status: "failed", ocr_error: "Faturadan tutar okunamadı — fotoğrafı daha yakından, düz çekin", ocr_json: raw as object } });
     }
@@ -267,7 +272,7 @@ export async function readInvoice(prisma: PrismaClient, id: string) {
       where: { id },
       data: {
         ocr_status: "done",
-        ocr_error: fx.converted ? null : `${parsed.currency} kuru bulunamadı — TL tutarı elle gir`,
+        ocr_error: !fx.converted ? `${parsed.currency} kuru bulunamadı — TL tutarı elle gir` : rec.needs_review ? rec.note : null,
         ocr_json: raw as object,
         vendor: parsed.vendor,
         document_no: parsed.document_no ?? null,
@@ -281,7 +286,7 @@ export async function readInvoice(prisma: PrismaClient, id: string) {
         ocr_category: parsed.category,
         category: cat.category,
         auto_category: cat.category,
-        needs_review: cat.needsReview || !dateIso || !fx.converted,
+        needs_review: cat.needsReview || !dateIso || !fx.converted || rec.needs_review,
         belongs_month: belongs,
       },
     });

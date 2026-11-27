@@ -1174,6 +1174,7 @@ async function runExpense(upload: Upload, buffer: Buffer, cachedRaw?: unknown): 
   const { raw, parsed } = await parseExpense({ buffer, mimeType: upload.mime_type, cachedRaw });
   let amountNote: string | null = null;
   let amountNeedsReview = false;
+  let amountCandidates: number[] | null = null;
   await stashRaw(upload.id, raw);
   if (!parsed.is_expense) {
     throw new Error(
@@ -1195,6 +1196,7 @@ async function runExpense(upload: Upload, buffer: Buffer, cachedRaw?: unknown): 
   if (typeof userMeta?.expense_amount === "number" && userMeta.expense_amount > 0) {
     parsed.amount = userMeta.expense_amount;
     parsed.currency = parsed.currency ?? "TRY";
+    amountNote = `Tutar elle onaylandı: ${userMeta.expense_amount.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺.`;
   } else {
     // EL YAZISI FATURA: tutar belgede 2–3 yerde geçer (kalem, ara toplam,
     // genel toplam). Tek okumaya güvenme — yerleri karşılaştır, çoğunluk
@@ -1206,6 +1208,7 @@ async function runExpense(upload: Upload, buffer: Buffer, cachedRaw?: unknown): 
     }
     amountNote = rec.note;
     amountNeedsReview = rec.needs_review;
+    amountCandidates = rec.needs_review ? rec.candidates ?? null : null;
   }
   if (parsed.amount === null) {
     throw new Error(
@@ -1275,7 +1278,7 @@ async function runExpense(upload: Upload, buffer: Buffer, cachedRaw?: unknown): 
     update: fields,
     create: { upload_id: upload.id, daily_record_id: upload.daily_record_id, ...fields },
   });
-  await markParsed(upload.id, raw, { ...parsed, amount_note: amountNote, amount_needs_review: amountNeedsReview });
+  await markParsed(upload.id, raw, { ...parsed, amount_note: amountNote, amount_needs_review: amountNeedsReview, amount_candidates: amountCandidates });
   // Sahibi bu faturanın fotoğrafını daha önce "şirket faturası" saydıysa şimdi
   // mağaza faturasına döner (masraf muhasebesi, 19.10.2026). Hata yüklemeyi bozmaz.
   const { relinkInvoicesForExpense } = await import("@/server/services/masraf/invoices");

@@ -828,6 +828,46 @@ export const uploadRouter = router({
    * fotoğrafla yeniden okunur; tarih okunuşu güne uymazsa da bu günün belgesi sayılır
    * (sahibi, 07.11.2026: Önce Döner 1191, el yazısı 1.140, model "2016" okudu).
    */
+  /**
+   * Fatura tutarı okumaları çelişti (amount_needs_review): mağaza faturadaki
+   * doğru tutarı onaylar (sahibi, 27.11.2026 — "böyle basit hatalar yapmasın":
+   * Erdal Fındık 470 ₺ → 620, Kemal Deniz 1.799,90 → 1.889 okunmuştu). Kilitli
+   * günde yalnız yönetici. Fatura aynı fotoğrafla yeniden işlenir, tutar
+   * verilenle yazılır; eski okuma ham kayıtta kalır.
+   */
+  confirmExpenseAmount: withAudit("Upload")
+    .input(uploadFixExpenseAmountSchema)
+    .mutation(async ({ ctx, input }) => {
+      const upload = await ctx.prisma.upload.findUnique({ where: { id: input.id }, include: { daily_record: true } });
+      if (!upload) throw new TRPCError({ code: "NOT_FOUND" });
+      await assertCanAccessStore(ctx.user, upload.daily_record.store_id);
+      if (upload.type !== "expense") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Yalnız fatura yüklemesi için kullanılabilir." });
+      }
+      if (upload.status === "pending" || upload.status === "processing") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Belge hâlâ okunuyor — bitmesini bekleyin." });
+      }
+      if (upload.daily_record.status === "locked" && ctx.user.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Gün kilitli — tutarı yalnız yönetici değiştirebilir." });
+      }
+      const meta = (upload.user_meta_json as Record<string, unknown> | null) ?? {};
+      await ctx.prisma.upload.update({
+        where: { id: input.id },
+        data: {
+          status: "pending",
+          error_message: null,
+          uploaded_at: new Date(),
+          user_meta_json: { ...meta, expense_amount: input.amount, accept_date_mismatch: true, amount_confirmed_by: ctx.user.id },
+        },
+      });
+      waitUntil(
+        processUpload(upload.id).catch((e) => {
+          console.error("[upload.confirmExpenseAmount] async OCR failed", e);
+        })
+      );
+      return { id: upload.id, amount: input.amount };
+    }),
+
   fixExpenseAmount: adminProcedure
     .input(uploadFixExpenseAmountSchema)
     .mutation(async ({ ctx, input }) => {
