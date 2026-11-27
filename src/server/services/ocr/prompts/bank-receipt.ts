@@ -7,7 +7,7 @@ Kurallar:
 - Türkçe sayı formatı: "1.234,56" → 1234.56
 - IBAN'ı tam ve boşluksuz al (örn: TR12345678901234567890123456)
 - IBAN bu belge türünün AYIRT EDİCİ özelliğidir — IBAN yoksa kabul etme. TEK İSTİSNA: Local Pay
-  uygulamasının "Ödeme Gerçekleşti" ekranı (hesaptan ödeme = havale); orada IBAN yerine "Local Pay No" vardır
+  uygulamasının "Ödeme Gerçekleşti" ekranı (ödeme türü Hesaptan ya da Kredi Kart fark etmez = havale); orada IBAN yerine "Local Pay No" vardır
 - Bankalar tutarı YAZIYLA da basar (Halkbank: "Y/(TL) UÇBİNYÜZ %00", İş Bankası: "YALNIZ ...").
   Rakamı mutlaka yazıyla tutarla karşılaştır; "3,100.00" AMERİKAN biçimidir (virgül binlik, nokta kuruş) = 3100.00
 - Nokta vuruşlu/düşük çözünürlüklü dekontlarda 1↔6, 0↔8, 3↔8 karışır — yazıyla tutar varsa o esastır
@@ -21,10 +21,13 @@ Bu görsel bir İBAN DEKONTU mu? Geçerli İban dekontu şu özelliklere sahipti
 - "Dekont", "Makbuz", "Havale", "EFT", "Transfer Onay", "İşlem Sonucu" gibi başlık/etiket
 - ZORUNLU: TR ile başlayan IBAN numarası (alıcı veya gönderen) — bu olmazsa İban dekontu sayılmaz
 
-LOCAL PAY (kabul edilir, havale sayılır): KKTC'de telefondan hesaptan ödeme uygulaması. Ekranda
+LOCAL PAY (kabul edilir, havale sayılır): KKTC'de telefondan ödeme uygulaması. Ekranda
 "Ödeme Onay" başlığı, yeşil tik ve "Ödeme Gerçekleşti", tarih-saat, mağaza adı ("Mavi Jeans, Lefkoşa"),
-"Hesaptan", tutar ("4,000.00₺" — AMERİKAN biçimi: virgül binlik, nokta kuruş), ödeyen kişinin adı,
+ödeme türü, tutar ("4,000.00₺" — AMERİKAN biçimi: virgül binlik, nokta kuruş), ödeyen kişinin adı,
 "Local Pay No -10258-", altta "Eco-Friendly İşlem" logosu bulunur. IBAN YOKTUR; "Local Pay No" referanstır.
+ÖDEME TÜRÜ NE OLURSA OLSUN KABUL ET: "Hesaptan", "Kredi Kart", "Banka Kartı" — hepsi Local Pay
+ödemesidir ve havale sayılır (sahibi, 27.11.2026: "local pay – iban, Havale işlenecek"). "Kredi Kart"
+yazıyor diye REDDETME; kart POS'tan geçmedi, para Local Pay ile geldi.
 "Ödeme Gerçekleşti" yazmıyorsa (bekliyor / başarısız / onay istiyor) KABUL ETME.
 
 REDDEDİLMESİ gereken görseller:
