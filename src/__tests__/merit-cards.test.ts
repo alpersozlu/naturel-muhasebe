@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nameSimilarity, normalizeName, photoDateFromName } from "@/server/services/merit/cards";
-import { extraCheck, extraRateOf, hotelOf, isExtraOk, isMeritCampaign, meritRuleApplies, meritStatus, noteApproves } from "@/server/services/merit/check";
+import { extraCheck, extraRateOf, hotelOf, isExtraOk, isMeritCampaign, meritOutletReason, meritRuleApplies, meritStatus, noteApproves } from "@/server/services/merit/check";
 import { storeMatchStatus } from "@/server/services/merit/store-match";
 
 describe("Merit kartı — ad eşleştirme", () => {
@@ -100,7 +100,7 @@ describe("ek %10 ve yönetim notu", () => {
 
 describe("mağaza tarafı doğrulama durumu", () => {
   const inv = (o: Partial<{ hotel: string | null; note_ok: boolean; extra_ok: boolean }>) => ({
-    invoice_ref: "1-R-7-1", invoice_date: "2026-10-09", total: 100, mgmt_note: null, hotel: null, note_ok: false, extra_rate: 0.1, extra_ok: true, via_campaign: false, double_discount: false, manual: false, ...o,
+    invoice_ref: "1-R-7-1", invoice_date: "2026-10-09", total: 100, mgmt_note: null, hotel: null, note_ok: false, extra_rate: 0.1, extra_ok: true, via_campaign: false, double_discount: false, outlet_excluded: false, manual: false, ...o,
   });
   it("yönetici elle bağladıysa her şeyin önünde 'approved' (kart okunamasa bile)", () => {
     expect(storeMatchStatus([{ ...inv({}), manual: true }], false)).toBe("approved");
@@ -127,18 +127,51 @@ describe("Nebim MERİT KAMPANYASI (kasada MERİT %10 çeki + sicil, 20.11.2026)"
   });
   it("kampanyalı fişte ek %10 Nebim'in hesabı; elle dip iskonto da varsa ÇİFT indirim", () => {
     // Lefkoşa T1: çanta 5.939,99 − kampanyalar (IND 1.190 + Merit 475) → satır iskontosu 1.665; dip yok
-    expect(extraCheck(true, 5939.99 - 1665 + 1999.99, 0)).toEqual({ extra_rate: null, extra_ok: true, double_discount: false });
+    expect(extraCheck(true, 5939.99 - 1665 + 1999.99, 0)).toEqual({ extra_rate: null, extra_ok: true, double_discount: false, outlet_excluded: false });
     // kampanya + elle %10 dip iskonto → çift
     const d = extraCheck(true, 6274.98, 627.5);
     expect(d.double_discount).toBe(true);
     expect(d.extra_ok).toBe(false);
     // elle Merit eskisi gibi: dip ÷ kampanya sonrası tutar
-    expect(extraCheck(false, 7999.99, 800)).toEqual({ extra_rate: 0.1, extra_ok: true, double_discount: false });
+    expect(extraCheck(false, 7999.99, 800)).toEqual({ extra_rate: 0.1, extra_ok: true, double_discount: false, outlet_excluded: false });
     expect(extraCheck(false, 3959.97, 245.97).extra_ok).toBe(false);
   });
   it("mağaza kutusu: kampanyalı fiş kart yüklenince doğrudan 'Doğrulandı'; çift indirim 'Ek %10 tutmuyor'", () => {
     const base = { invoice_ref: "1-R-7-2", invoice_date: "2026-11-21", total: 6274.98, mgmt_note: null, hotel: "Merit", manual: false };
-    expect(storeMatchStatus([{ ...base, note_ok: true, extra_rate: null, extra_ok: true, via_campaign: true, double_discount: false }], true)).toBe("confirmed");
-    expect(storeMatchStatus([{ ...base, note_ok: true, extra_rate: 0.1, extra_ok: false, via_campaign: true, double_discount: true }], true)).toBe("extra_mismatch");
+    expect(storeMatchStatus([{ ...base, note_ok: true, extra_rate: null, extra_ok: true, via_campaign: true, double_discount: false, outlet_excluded: false }], true)).toBe("confirmed");
+    expect(storeMatchStatus([{ ...base, note_ok: true, extra_rate: 0.1, extra_ok: false, via_campaign: true, double_discount: true, outlet_excluded: false }], true)).toBe("extra_mismatch");
+  });
+});
+
+describe("Merit kapsamı: yeni sezon kampanyalı ürünler, outlet hariç (sahibi 27.11.2026)", () => {
+  const L = (item_code: string, price: number, line_disc: number, campaign: string | null) => ({ item_code, price, qty: 1, line_disc, campaign });
+  it("outlet satırlarını tanır; yeni sezon kampanyalı ürün Merit'e dahil", () => {
+    expect(meritOutletReason(L("19WGM58207B", 8999.99, 4000, "İndirim Kampanyası"))).toBe("eski sezon ceket"); // GALA, 'ceket outlet'
+    expect(meritOutletReason(L("26SFD6003FT", 6899.99, 2100, "İndirim Kampanyası"))).toBeNull();
+    expect(meritOutletReason(L("000A2D310718", 1899.99, 950, "BIRLESIK 20/50 KAMPANYA"))).toBeNull();
+    expect(meritOutletReason(L("24WFD130118", 1999.99, 0, null))).toBe("kampanyasız");
+    expect(meritOutletReason(L("22WBT1", 4999.99, 2500, "22/23 BOT OUTLET - 2499,99 / 2. VE SONRAKI BOTA 500 TL"))).toBe("outlet kampanyası");
+    expect(meritOutletReason(L("26SFT1", 3899.99, 0, "TASFIYE 1499 SABIT FIYAT KAMPANYASI"))).toBe("outlet kampanyası");
+    expect(meritOutletReason(L("25WFT697218", 9399.99, 600, "2. CIFTE EK %20"))).toBe("outlet kampanyası");
+    expect(meritOutletReason(L("26SFT698818", 9999.99, 6200, "İndirim Kampanyası"))).toBe("%60+ indirimli");
+    expect(meritOutletReason(L("26SFD6003FT", 6899.99, 2790, "İndirim Kampanyası | MERİT KAMPANYASI"))).toBeNull();
+    expect(meritOutletReason(L("24WFD1", 1999.99, 0, "DERIMOD HEDIYE CEKI KULLANIMI"))).toBe("kampanyasız");
+  });
+  it("sahibinin örneği: 2 outlet + 2 yeni sezon (kampanyalı toplam 7.000) → %10 = 700, outlet katılmaz", () => {
+    const r = extraCheck(false, 7000 + 2 * 2499.99, 700, 7000);
+    expect(r.extra_ok).toBe(true);
+    expect(r.extra_rate).toBe(0.1);
+    expect(r.outlet_excluded).toBe(true);
+  });
+  it("27.11 Lefkoşa 1-R-7-96871: ceket outlet hariç 7.174,96 → dip 716,95 = %9,99 tamam (bütün fişe %5,89 değil)", () => {
+    const r = extraCheck(false, 12174.95, 716.95, 7174.96);
+    expect(r.extra_ok).toBe(true);
+    expect(r.outlet_excluded).toBe(true);
+    expect(extraCheck(false, 12174.95, 716.95, 12174.95).extra_ok).toBe(false);
+  });
+  it("eski fiş %10'u bütün fişe vermişse yine kabul (outlet kuralı öncesi)", () => {
+    const r = extraCheck(false, 10000, 1000, 6200);
+    expect(r.extra_ok).toBe(true);
+    expect(r.outlet_excluded).toBe(false);
   });
 });

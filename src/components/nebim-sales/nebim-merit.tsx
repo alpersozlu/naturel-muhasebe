@@ -496,7 +496,7 @@ function InvoiceRow({ inv, onPick, onAccept, onReject, onClear }: { inv: MeritIn
               ? `ÇİFT İNDİRİM: kampanya + elle ${pct(inv.extra_rate)}`
               : inv.via_campaign
                 ? "Ek %10: Nebim hesapladı"
-                : `Ek indirim ${pct(inv.extra_rate)}${inv.extra_ok ? "" : " — %10 değil"}`
+                : `Ek indirim ${pct(inv.extra_rate)}${inv.outlet_excluded ? " (outlet hariç)" : ""}${inv.extra_ok ? "" : " — %10 değil"}`
           }
           warn={!inv.extra_ok}
         />

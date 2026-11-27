@@ -23,6 +23,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { createSignedReadUrl } from "@/server/services/storage";
 import { loadStaffIndex, matchStaff } from "./staff";
 import { nameSimilarity } from "./cards";
+import { isOutletJacket } from "@/server/services/payroll/rules";
 
 /** NEBİM mağaza kodu → kartın zorunlu olduğu ilk gün */
 export const MERIT_RULE_START: Record<string, string> = {
@@ -40,8 +41,9 @@ export type MeritStatus = "ok_card" | "ok_list" | "ok_no_card" | "missing" | "no
  * iskontosudur (line_disc); sahibinin manuel %10'u DİP İSKONTO (doc_disc) olarak
  * satırlara dağıtılır = (fiyat × adet − satır iskontosu) × %10. Örn. Hatice Özer
  * 30.09: 9.999,99 − 2.000 = 7.999,99 → dip 800,00. Oran 8,5–11,5 arası "%10
- * uygulandı" (küsurat / blink hariç tutma). Halyna Tanık 08.10: 245,97 / 3.959,97
- * = %6,2 → %10 DEĞİL.
+ * uygulandı" (küsurat / blink hariç tutma). Payda outlet HARİÇ kampanyalı toplamdır
+ * (sahibi 27.11.2026, bkz. meritOutletReason): Halyna Tanık 08.10 245,97 bütün fişe
+ * %6,2 görünüyordu, outlet hariç tam %10.
  */
 export const EXTRA_OK_RANGE: [number, number] = [0.085, 0.115];
 
@@ -113,15 +115,53 @@ export function isMeritCampaign(campaign: string | null | undefined): boolean {
 }
 
 /**
- * Ek %10 kararı — saf; test edilir. Elle Merit: dip iskonto ÷ kampanya sonrası tutar ≈ %10.
+ * Merit'in KAPSAMADIĞI satır (sahibi 27.11.2026: "yeni sezon aktif kampanyasının üstüne %10,
+ * toplamına; kampanyaya uymayan ürünü katmayız" — 2 outlet + 2 yeni sezon ise yalnız iki yeni
+ * sezonun kampanyalı toplamına %10). null = Merit'e dahil. Saf; test edilir.
+ *  - kampanyasız satır (eski sezon duvar/tasfiye sabit fiyatlı ürünler)
+ *  - outlet kampanyası (22/23 BOT OUTLET, TASFIYE 1499, 2. CIFTE EK %20 = duvar %60)
+ *  - İndirim Kampanyası'nda %60 ve üzeri indirimli ürün
+ *  - eski sezon ceket (bordrodaki outlet ceket tanımı: kod ≤ 23 sezon, etiket < 13.000 ₺) —
+ *    örn. 27.11.2026 Lefkoşa 1-R-7-96871 GALA 19WGM58207B "ceket outlet"
+ * Hediye çeki / Merit kampanya adları kampanyadan sayılmaz.
+ */
+export function meritOutletReason(l: { item_code?: string | null; price: number; qty: number; line_disc: number; campaign?: string | null }): string | null {
+  // Nebim adları büyük harf ve noktasız yazılabiliyor ("TASFIYE" → tr küçük "tasfıye") → ı = i
+  const parts = (l.campaign ?? "")
+    .toLocaleLowerCase("tr")
+    .replace(/ı/g, "i")
+    .split("|")
+    .map((x) => x.trim())
+    .filter((x) => x && !/hediye\s*[cç]eki/.test(x) && !isMeritCampaign(x));
+  if (parts.length === 0) return "kampanyasız";
+  if (parts.some((x) => /outlet|tasfiye|[cç]ifte\s*ek/.test(x))) return "outlet kampanyası";
+  const gross = l.price * l.qty;
+  if (parts.some((x) => x.includes("indirim kampanyas")) && gross > 0 && l.line_disc / gross >= 0.595) return "%60+ indirimli";
+  if (isOutletJacket(l.item_code, l.price)) return "eski sezon ceket";
+  return null;
+}
+
+/**
+ * Ek %10 kararı — saf; test edilir. Elle Merit: dip iskonto ÷ outlet HARİÇ kampanyalı toplam ≈ %10
+ * (sahibi 27.11.2026); eski fişlerde %10 bütün fişe verilmiş olabilir → o da kabul.
  * Kampanyalı Merit: oranı Nebim uygular (outlet hariç, kampanyalı fiyattan; Lefkoşa testi
  * 20.11.2026 kuruşu kuruşuna) → tamam; ama elle dip iskonto da girildiyse ÇİFT indirim.
  */
-export function extraCheck(viaCampaign: boolean, baseAfterLineDisc: number, docDisc: number): { extra_rate: number | null; extra_ok: boolean; double_discount: boolean } {
-  const rate = extraRateOf(baseAfterLineDisc, docDisc);
-  if (!viaCampaign) return { extra_rate: rate, extra_ok: isExtraOk(rate), double_discount: false };
-  if (docDisc > 0.005) return { extra_rate: rate, extra_ok: false, double_discount: true };
-  return { extra_rate: null, extra_ok: true, double_discount: false };
+export function extraCheck(
+  viaCampaign: boolean,
+  baseAfterLineDisc: number,
+  docDisc: number,
+  eligibleBase: number = baseAfterLineDisc
+): { extra_rate: number | null; extra_ok: boolean; double_discount: boolean; outlet_excluded: boolean } {
+  const rateAll = extraRateOf(baseAfterLineDisc, docDisc);
+  if (viaCampaign) {
+    if (docDisc > 0.005) return { extra_rate: rateAll, extra_ok: false, double_discount: true, outlet_excluded: false };
+    return { extra_rate: null, extra_ok: true, double_discount: false, outlet_excluded: false };
+  }
+  const excluded = baseAfterLineDisc - eligibleBase > 0.005;
+  const rateElig = excluded ? extraRateOf(eligibleBase, docDisc) : rateAll;
+  if (excluded && isExtraOk(rateElig)) return { extra_rate: rateElig, extra_ok: true, double_discount: false, outlet_excluded: true };
+  return { extra_rate: rateAll, extra_ok: isExtraOk(rateAll), double_discount: false, outlet_excluded: false };
 }
 
 export const MERIT_LINE_WHERE: Prisma.NebimSaleLineWhereInput = {
@@ -185,6 +225,8 @@ export type MeritInvoiceView = {
   via_campaign: boolean;
   /** kampanya + elle dip iskonto birlikte → müşteri iki kez indirim aldı */
   double_discount: boolean;
+  /** ek %10 outlet satırları hariç tutularak hesaplandı */
+  outlet_excluded: boolean;
   required: boolean;
   status: MeritStatus;
   match: "manual" | "auto" | null;
@@ -241,6 +283,7 @@ export async function buildMeritCheck(
 
   const lineSelect = {
     invoice_ref: true,
+    item_code: true,
     invoice_date: true,
     store_id: true,
     store_name_raw: true,
@@ -284,7 +327,7 @@ export async function buildMeritCheck(
     if (g) g.push(l);
     else groups.set(l.invoice_ref, [l]);
   }
-  const byRef = new Map<string, MeritInvoiceView & { _base: number; _doc: number }>();
+  const byRef = new Map<string, MeritInvoiceView & { _base: number; _doc: number; _elig: number }>();
   for (const [ref, ls] of Array.from(groups.entries())) {
     const noteText = ls.flatMap((l) => [l.mgmt_note, l.invoice_note, l.discount_reason, l.campaign]).filter(Boolean).join(" | ");
     const hotel = hotelOf(noteText);
@@ -294,7 +337,7 @@ export async function buildMeritCheck(
     const viaCampaign = hotel === "Merit" && ls.some((l) => isMeritCampaign(l.campaign));
     const mgmtNote = ls.find((l) => l.mgmt_note)?.mgmt_note ?? null;
     const merit = ls.flatMap((l) => [l.mgmt_note, l.invoice_note, l.discount_reason]).find((n) => n && hotelOf(n)) ?? null;
-    const inv: MeritInvoiceView & { _base: number; _doc: number } = {
+    const inv: MeritInvoiceView & { _base: number; _doc: number; _elig: number } = {
       invoice_ref: ref,
       hotel,
       invoice_date: l0.invoice_date.toISOString().slice(0, 10),
@@ -314,6 +357,7 @@ export async function buildMeritCheck(
       extra_ok: false,
       via_campaign: viaCampaign,
       double_discount: false,
+      outlet_excluded: false,
       required: false,
       status: "not_required",
       match: null,
@@ -323,6 +367,7 @@ export async function buildMeritCheck(
       review_note: null,
       _base: 0,
       _doc: 0,
+      _elig: 0,
     };
     for (const l of ls) {
       inv.lines += 1;
@@ -330,8 +375,10 @@ export async function buildMeritCheck(
       inv.total += num(l.amount_vi);
       // satır iskontosu = kampanya (kampanyalı Merit dahil); dip iskonto = satırlara dağıtılmış manuel ek indirim
       inv.discount += num(l.line_disc) + num(l.doc_disc);
-      inv._base += num(l.price) * num(l.qty) - num(l.line_disc);
+      const lineBase = num(l.price) * num(l.qty) - num(l.line_disc);
+      inv._base += lineBase;
       inv._doc += num(l.doc_disc);
+      if (!meritOutletReason({ item_code: l.item_code, price: num(l.price), qty: num(l.qty), line_disc: num(l.line_disc), campaign: l.campaign })) inv._elig += lineBase;
     }
     byRef.set(ref, inv);
   }
@@ -372,8 +419,8 @@ export async function buildMeritCheck(
 
   const invoices: MeritInvoiceView[] = [];
   for (const inv of Array.from(byRef.values())) {
-    const { _base, _doc, ...rest } = inv;
-    const ex = extraCheck(inv.via_campaign, _base, _doc);
+    const { _base, _doc, _elig, ...rest } = inv;
+    const ex = extraCheck(inv.via_campaign, _base, _doc, _elig);
     const v: MeritInvoiceView = { ...rest, total: r2(inv.total), discount: r2(inv.discount), units: r2(inv.units), ...ex };
     // Sahibi (20.10.2026): kart yalnız Merit'e değil, tüm anlaşmalı kurumlara (Cratos, Lord's Palace…) aranır.
     v.required = meritRuleApplies(v.store_code, v.invoice_date);

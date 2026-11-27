@@ -9,7 +9,7 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { nameSimilarity } from "./cards";
-import { AUTO_MATCH_MIN, extraCheck, hotelOf, isMeritCampaign, noteApproves } from "./check";
+import { AUTO_MATCH_MIN, extraCheck, hotelOf, isMeritCampaign, meritOutletReason, noteApproves } from "./check";
 
 export type StoreMatchStatus = "approved" | "confirmed" | "extra_mismatch" | "note_pending" | "not_found" | "unreadable";
 
@@ -29,6 +29,8 @@ export type StoreMatchInvoice = {
   via_campaign: boolean;
   /** kampanya + elle dip iskonto birlikte → çift indirim */
   double_discount: boolean;
+  /** ek %10 outlet satırları hariç tutularak hesaplandı */
+  outlet_excluded: boolean;
   /** yönetici Analiz'de bu kartı bu fişe elle bağladı */
   manual: boolean;
 };
@@ -69,7 +71,7 @@ export async function matchCardToSales(
     : [];
   if ((!readable && manualRefs.length === 0) || !card.store_id) return { status: readable ? "not_found" : "unreadable", invoices: [], from: iso(from), to: iso(to) };
 
-  const select = { invoice_ref: true, invoice_date: true, customer_name: true, qty: true, price: true, amount_vi: true, line_disc: true, doc_disc: true, mgmt_note: true, invoice_note: true, discount_reason: true, campaign: true } as const;
+  const select = { invoice_ref: true, item_code: true, invoice_date: true, customer_name: true, qty: true, price: true, amount_vi: true, line_disc: true, doc_disc: true, mgmt_note: true, invoice_note: true, discount_reason: true, campaign: true } as const;
   const [windowLines, manualLines] = await Promise.all([
     readable
       ? prisma.nebimSaleLine.findMany({
@@ -81,7 +83,7 @@ export async function matchCardToSales(
   ]);
   const manualSet = new Set(manualRefs);
   const lines = [...manualLines, ...windowLines.filter((l) => !manualSet.has(l.invoice_ref))];
-  const byRef = new Map<string, StoreMatchInvoice & { _base: number; _doc: number }>();
+  const byRef = new Map<string, StoreMatchInvoice & { _base: number; _doc: number; _elig: number }>();
   for (const l of lines) {
     const manual = manualSet.has(l.invoice_ref);
     if (!manual && nameSimilarity(card.full_name, l.customer_name) < AUTO_MATCH_MIN) continue;
@@ -98,9 +100,11 @@ export async function matchCardToSales(
         extra_ok: false,
         via_campaign: false,
         double_discount: false,
+        outlet_excluded: false,
         manual,
         _base: 0,
         _doc: 0,
+        _elig: 0,
       };
       byRef.set(l.invoice_ref, inv);
     }
@@ -111,14 +115,16 @@ export async function matchCardToSales(
     if (isMeritCampaign(l.campaign)) inv.via_campaign = true;
     if (noteApproves(l.mgmt_note)) inv.note_ok = true;
     inv.total = Math.round((inv.total + Number(l.amount_vi ?? 0)) * 100) / 100;
-    inv._base += Number(l.price ?? 0) * Number(l.qty ?? 0) - Number(l.line_disc ?? 0);
+    const lineBase = Number(l.price ?? 0) * Number(l.qty ?? 0) - Number(l.line_disc ?? 0);
+    inv._base += lineBase;
     inv._doc += Number(l.doc_disc ?? 0);
+    if (!meritOutletReason({ item_code: l.item_code, price: Number(l.price ?? 0), qty: Number(l.qty ?? 0), line_disc: Number(l.line_disc ?? 0), campaign: l.campaign })) inv._elig += lineBase;
   }
   const invoices: StoreMatchInvoice[] = Array.from(byRef.values())
-    .map(({ _base, _doc, ...rest }) => ({
+    .map(({ _base, _doc, _elig, ...rest }) => ({
       ...rest,
       note_ok: rest.note_ok || rest.via_campaign,
-      ...extraCheck(rest.via_campaign, _base, _doc),
+      ...extraCheck(rest.via_campaign, _base, _doc, _elig),
     }))
     .sort((a, b) => Number(b.manual) - Number(a.manual) || b.invoice_date.localeCompare(a.invoice_date));
   return { status: storeMatchStatus(invoices, readable), invoices, from: iso(from), to: iso(to) };

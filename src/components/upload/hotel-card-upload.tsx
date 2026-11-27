@@ -203,7 +203,8 @@ export function HotelCardUpload({ storeId, date }: { storeId: string; date: stri
                         </>
                       ) : (
                         <>
-                          Fiş {dmy(inv.invoice_date)} · {TRY.format(inv.total)} ₺ · ek indirim %{((inv.extra_rate ?? 0) * 100).toFixed(1).replace(".", ",")} · not &quot;{inv.mgmt_note}&quot;
+                          Fiş {dmy(inv.invoice_date)} · {TRY.format(inv.total)} ₺ · ek indirim %{((inv.extra_rate ?? 0) * 100).toFixed(1).replace(".", ",")}
+                          {inv.outlet_excluded ? " (outlet hariç)" : ""} · not &quot;{inv.mgmt_note}&quot;
                         </>
                       )
                     ) : c.match.status === "extra_mismatch" && inv ? (
