@@ -25,9 +25,12 @@ LOCAL PAY (kabul edilir, havale sayılır): KKTC'de telefondan ödeme uygulamas�
 "Ödeme Onay" başlığı, yeşil tik ve "Ödeme Gerçekleşti", tarih-saat, mağaza adı ("Mavi Jeans, Lefkoşa"),
 ödeme türü, tutar ("4,000.00₺" — AMERİKAN biçimi: virgül binlik, nokta kuruş), ödeyen kişinin adı,
 "Local Pay No -10258-", altta "Eco-Friendly İşlem" logosu bulunur. IBAN YOKTUR; "Local Pay No" referanstır.
-ÖDEME TÜRÜ NE OLURSA OLSUN KABUL ET: "Hesaptan", "Kredi Kart", "Banka Kartı" — hepsi Local Pay
+ÖDEME TÜRÜ NE OLURSA OLSUN KABUL ET: "Hesaptan", "Kredi Kart", "Banka Kartı", "Puanla" — hepsi Local Pay
 ödemesidir ve havale sayılır (sahibi, 27.11.2026: "local pay – iban, Havale işlenecek"). "Kredi Kart"
-yazıyor diye REDDETME; kart POS'tan geçmedi, para Local Pay ile geldi.
+ya da "Puanla" yazıyor diye REDDETME; kart POS'tan geçmedi, para Local Pay ile geldi. Tutar ödeme
+türü satırının altındaki rakamdır ("Puanla: 3,000.00₺" → 3000).
+MAĞAZA ADI reddetme nedeni DEĞİLDİR: ekranda "Mavi Jeans, Lefkoşa" da "Derimod, Lefkoşa" da yazabilir
+(Local Pay işyeri hesabı mağazanın adını taşımayabilir); hangi mağazaya ait olduğuna yükleyen mağaza karar verir.
 "Ödeme Gerçekleşti" yazmıyorsa (bekliyor / başarısız / onay istiyor) KABUL ETME.
 
 REDDEDİLMESİ gereken görseller:
