@@ -20,6 +20,7 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { PosFaultAlarm } from "@/components/dashboard/pos-fault-alarm";
 
 const TRY_FMT = new Intl.NumberFormat("tr-TR", {
   minimumFractionDigits: 2,
@@ -274,6 +275,9 @@ export default async function TodayDashboard() {
           {DATE_FMT.format(todayStart)} · {totalStores} mağaza
         </p>
       </div>
+
+      {/* POS arıza bildirimleri — yalnız yönetici, yalnız açık bildirim varsa */}
+      {isAdmin(session) ? <PosFaultAlarm /> : null}
 
       {/* SAP Bayi Raporu fark alarmı — sadece varsa görünür */}
       {sapAlertCount > 0 ? (

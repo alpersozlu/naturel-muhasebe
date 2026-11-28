@@ -168,11 +168,12 @@ model Store {
   payroll_store_months     PayrollStoreMonth[]
   payroll_performance_docs PayrollPerformanceDoc[]
   dealer_daily_reps        DealerDailyRep[]
+  pos_fault_reports        PosFaultReport[]
+  mavi_receipts            MaviReceipt[]
+  gift_voucher_uses        GiftVoucherClaim[]      @relation("GiftVoucherUsedStore")
 
   @@index([brand_id])
   @@index([deleted_at])
-  mavi_receipts        MaviReceipt[]
-  gift_voucher_uses    GiftVoucherClaim[] @relation("GiftVoucherUsedStore")
 }
 
 // Mağaza Karnesi aylık ciro hedefi (Derimod/NEBIM). Admin Analiz sekmesinden
@@ -518,7 +519,6 @@ model BankReceipt {
  * Mağaza satışı kendi sisteminde NAKİT olarak işler (Mavi satış raporu), ama
  * kasada o kadar para yoktur → çek yüklenmezse gün nakit eksiği verir.
  * Bu yüzden çek bir NAKİT KAYNAĞIDIR (hediye çeki / dekont gibi).
- *
  * Çek ileri tarihli olabilir; gün ilişkisi çekin ALINDIĞI gündür
  * (daily_record), çekin üstündeki tarih ayrı tutulur (cheque_date).
  */
@@ -551,12 +551,10 @@ model Cheque {
 
 /**
  * MAVİ FİŞİ (SAP bayi gün sonu dosyasındaki tek fiş).
- *
  * `ref` = "Referans No" = Mavi bilgi fişindeki **Fatura No** = fişin altındaki
  * BARKOD (16.11.2026 mağazada okutularak doğrulandı: 9400000013071137).
  * Hediye çeki denetimi bu anahtarla çalışır: çekle gelen fişin gerçekten var
  * olduğu, tutarı ve tarihi buradan okunur — fotoğraftan değil.
- *
  * Her bayi dosyası yüklendiğinde upsert edilir; aynı fiş birkaç dosyada
  * geçebilir (fiş kendi gününden sonraki bir dosyada da çıkabiliyor).
  */
@@ -565,13 +563,17 @@ model MaviReceipt {
   store_id   String
   store      Store    @relation(fields: [store_id], references: [id])
   store_code String? // 9400 / 9401 / 9402 / 9403
-  /** Belge Tarihi — fişin kendi günü (dosyanın günü değil). */
+  /**
+   * Belge Tarihi — fişin kendi günü (dosyanın günü değil).
+   */
   date       DateTime @db.Date
   ref        String
   net_amount Decimal  @db.Decimal(14, 2)
   is_refund  Boolean  @default(false)
   line_count Int      @default(0)
-  /** Hangi yüklemeden geldi (iz). */
+  /**
+   * Hangi yüklemeden geldi (iz).
+   */
   upload_id  String?
 
   created_at DateTime @default(now())
@@ -586,48 +588,62 @@ model MaviReceipt {
 
 /**
  * HEDİYE ÇEKİ ↔ MAVİ FİŞİ EŞLEŞMESİ (sahibi, 16.11.2026).
- *
  * Müşteri Mavi'de 5.000 ₺+ alışveriş yapınca Derimod'da harcanacak çek
  * kazanır. Çek Nebim'de okutulup indirim olarak düşer (satış ENGELLENMEZ);
  * burada yapılan iş SONRADAN denetimdir: çek doğru fişten mi kazanılmış,
  * kademe doğru mu, 1 aylık süre aşılmış mı, aynı fiş iki kez kullanılmış mı.
- *
  * Kademeler ve karar mantığı: src/lib/gift-voucher-rules.ts
  */
 model GiftVoucherClaim {
-  id       String @id @default(uuid())
+  id      String  @id @default(uuid())
   /**
    * Çekin EAN-13 barkodu (290 + küpür + sıra). ESKİ ÇEKLER BARKODSUZDU
    * (sahibi, 16.11.2026) — onlarda null kalır, tutar elle girilir.
    */
-  barcode  String?
-  /** Çekin küpürü (500 / 750 / 1000). */
-  amount   Decimal @db.Decimal(14, 2)
-  /** Nebim'deki çek serisi (CV…) — eşleşirse doldurulur. */
-  serial   String?
+  barcode String?
+  /**
+   * Çekin küpürü (500 / 750 / 1000).
+   */
+  amount  Decimal @db.Decimal(14, 2)
+  /**
+   * Nebim'deki çek serisi (CV…) — eşleşirse doldurulur.
+   */
+  serial  String?
 
-  /** Mavi fişi — okutulan fatura no ile bulunur; bulunamazsa null + ref saklanır. */
+  /**
+   * Mavi fişi — okutulan fatura no ile bulunur; bulunamazsa null + ref saklanır.
+   */
   mavi_receipt_id String?
   mavi_receipt    MaviReceipt? @relation(fields: [mavi_receipt_id], references: [id])
-  /** Okutulan ham fiş numarası (fiş bulunamasa da iz kalsın). */
+  /**
+   * Okutulan ham fiş numarası (fiş bulunamasa da iz kalsın).
+   */
   receipt_ref     String
-  /** Barkodsuz eski çek: tutar elle girildi. */
-  is_manual       Boolean @default(false)
+  /**
+   * Barkodsuz eski çek: tutar elle girildi.
+   */
+  is_manual       Boolean      @default(false)
 
-  /** Çekin Derimod'da kullanıldığı gün (Nebim hareketinden ya da elle). */
-  used_date DateTime? @db.Date
+  /**
+   * Çekin Derimod'da kullanıldığı gün (Nebim hareketinden ya da elle).
+   */
+  used_date     DateTime? @db.Date
   used_store_id String?
-  used_store    Store?  @relation("GiftVoucherUsedStore", fields: [used_store_id], references: [id])
+  used_store    Store?    @relation("GiftVoucherUsedStore", fields: [used_store_id], references: [id])
   customer_name String?
 
-  /** ok | pending | fail — gift-voucher-rules.checkVoucher sonucu. */
+  /**
+   * ok | pending | fail — gift-voucher-rules.checkVoucher sonucu.
+   */
   status  String
   reasons String[] @default([])
 
-  /** Yönetici "bu çeki kabul ettim" derse (gerekçesiyle). */
-  overridden_at   DateTime?
-  overridden_by   String?
-  override_note   String?
+  /**
+   * Yönetici "bu çeki kabul ettim" derse (gerekçesiyle).
+   */
+  overridden_at DateTime?
+  overridden_by String?
+  override_note String?
 
   entered_by      String?
   entered_by_name String?
@@ -1461,16 +1477,16 @@ model PayrollEmployee {
   entries PayrollEntry[]
   loans   PayrollLoan[]
 
-  hr_worked_days    HrWorkedDay[]
-  hr_leaves         HrLeaveRequest[]
-  hr_overtimes      HrOvertime[]
-  hr_leave_openings HrLeaveOpening[]
-  hr_profile        HrProfile?
+  hr_worked_days     HrWorkedDay[]
+  hr_leaves          HrLeaveRequest[]
+  hr_overtimes       HrOvertime[]
+  hr_leave_openings  HrLeaveOpening[]
+  hr_profile         HrProfile?
+  advance_dismissals PayrollAdvanceDismissal[]
 
   @@index([store_id])
   @@index([status])
   @@index([deleted_at])
-  advance_dismissals PayrollAdvanceDismissal[]
 }
 
 model PayrollPeriod {
@@ -1483,14 +1499,14 @@ model PayrollPeriod {
   created_at DateTime            @default(now())
   updated_at DateTime            @updatedAt
 
-  lines            PayrollLine[]
-  store_months     PayrollStoreMonth[]
-  entries          PayrollEntry[]
-  batches          PayrollBatch[]
-  performance_docs PayrollPerformanceDoc[]
+  lines              PayrollLine[]
+  store_months       PayrollStoreMonth[]
+  entries            PayrollEntry[]
+  batches            PayrollBatch[]
+  performance_docs   PayrollPerformanceDoc[]
+  advance_dismissals PayrollAdvanceDismissal[]
 
   @@unique([year, month])
-  advance_dismissals PayrollAdvanceDismissal[]
 }
 
 /// Mağazanın aylık cirosu ve HQ hedefi — müdür / müdür yrd. komisyonu buradan.
@@ -1590,12 +1606,10 @@ model PayrollEntry {
 /// Banka talimatı veya nakit listesi — tek seferde üretilen ödeme grubu.
 /**
  * ÖDENMEYECEK AVANS TALEBİ (sahibi, 17.11.2026).
- *
  * İK'da onaylanmış bir talep sonradan geçersiz kalabilir: kişi ikinci bir
  * talep girip o ödenmiştir, ya da sahibi vazgeçmiştir. İK salt okunur
  * olduğu için talebi orada kapatamayız; burada "ödenmeyecek" denir ve
  * Avans adımındaki bekleyenler listesinden düşer.
- *
  * Örnek: Sedanur Çiçek Kasım'da 35.000 (13.11) ve 40.000 (14.11) istedi,
  * 40.000 ödendi; 35.000 ödenmeyecek.
  */
@@ -1605,7 +1619,9 @@ model PayrollAdvanceDismissal {
   period      PayrollPeriod   @relation(fields: [period_id], references: [id])
   employee_id String
   employee    PayrollEmployee @relation(fields: [employee_id], references: [id])
-  /** Ödenmeyecek tutar (talebin tamamı ya da kalanı). */
+  /**
+   * Ödenmeyecek tutar (talebin tamamı ya da kalanı).
+   */
   amount      Decimal         @db.Decimal(14, 2)
   reason      String
 
@@ -1962,4 +1978,28 @@ model HrProfile {
   updated_by String?
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
+}
+
+// POS ARIZA BİLDİRİMİ (28.11.2026) — mağaza bir bankanın POS cihazı bozulunca
+// Yükle ve Analiz'den bildirir (banka + arıza + açıklama); açık bildirimler
+// yöneticinin ana panosunda alarm olarak durur, "Çözüldü" deyince kalkar.
+model PosFaultReport {
+  id               String    @id @default(uuid())
+  store_id         String
+  store            Store     @relation(fields: [store_id], references: [id])
+  date             DateTime  @db.Date
+  bank_name        String
+  terminal_no      String?
+  issue_type       String
+  description      String
+  reported_by      String
+  reported_by_name String?
+  created_at       DateTime  @default(now())
+  resolved_at      DateTime?
+  resolved_by      String?
+  resolved_by_name String?
+  resolved_note    String?
+
+  @@index([store_id, date])
+  @@index([resolved_at])
 }

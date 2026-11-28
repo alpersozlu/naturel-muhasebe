@@ -27,6 +27,7 @@ import { GiftVoucherCard } from "@/components/upload/gift-voucher-card";
 import { MaviGiftVoucherCard } from "@/components/upload/mavi-gift-voucher-card";
 import { CumulativeMergeCard } from "@/components/upload/cumulative-merge-card";
 import { HotelCardUpload } from "@/components/upload/hotel-card-upload";
+import { PosFaultCard } from "@/components/upload/pos-fault-card";
 import { UploadList } from "@/components/upload/upload-list";
 import { ReconciliationPanel } from "@/components/upload/reconciliation-panel";
 import { MergeWizard } from "@/components/upload/merge-wizard";
@@ -248,6 +249,8 @@ export default function UploadPage() {
         {isMavi && sel.storeId ? (
           <CumulativeMergeCard storeId={sel.storeId} date={sel.date} onJump={(iso) => setSel({ ...sel, date: iso })} />
         ) : null}
+        {/* POS Arızası — bankanın POS cihazı bozulunca bildirim; yöneticinin panosuna alarm */}
+        <PosFaultCard storeId={sel.storeId} date={sel.date} />
       </div>
 
       <UploadList storeId={sel.storeId} date={sel.date} />
