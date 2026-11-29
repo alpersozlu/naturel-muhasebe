@@ -1201,7 +1201,12 @@ function getHeroAmount(
   if (upload.bank_receipt) {
     return {
       value: num(upload.bank_receipt.amount),
-      unit: `${upload.bank_receipt.currency ?? "TRY"} · Dekont`,
+      unit:
+        upload.bank_receipt.currency && upload.bank_receipt.currency !== "TRY"
+          ? num(upload.bank_receipt.amount_try) > 0
+            ? `${upload.bank_receipt.currency} · Dekont · kasada ${TRY_FMT.format(num(upload.bank_receipt.amount_try))} ₺`
+            : `${upload.bank_receipt.currency} · Dekont · TL girilmedi`
+          : `${upload.bank_receipt.currency ?? "TRY"} · Dekont`,
     };
   }
   if (upload.cheque) {
@@ -1312,10 +1317,13 @@ function ParsedFields({
       ? new Date(b.deposit_date).toLocaleDateString("tr-TR")
       : "—";
     return (
-      <div className="grid grid-cols-3 gap-4 w-full">
-        <MiniField label="Banka" value={b.bank_name ?? "—"} />
-        <MiniField label="Tarih" value={dateStr} />
-        <MiniField label={b.iban?.startsWith("Local Pay") ? "Referans" : "IBAN"} value={b.iban ?? "—"} />
+      <div className="w-full space-y-3">
+        <div className="grid grid-cols-3 gap-4 w-full">
+          <MiniField label="Banka" value={b.bank_name ?? "—"} />
+          <MiniField label="Tarih" value={dateStr} />
+          <MiniField label={b.iban?.startsWith("Local Pay") ? "Referans" : "IBAN"} value={b.iban ?? "—"} />
+        </div>
+        {b.currency && b.currency !== "TRY" ? <ForeignReceiptTry upload={upload} receipt={b} /> : null}
       </div>
     );
   }
@@ -1534,6 +1542,95 @@ function MiniField({ label, value }: { label: string; value: string }) {
 void PosSlipDetails;
 void StoreSummaryDetails;
 void BankReceiptDetails;
+
+/**
+ * DÖVİZ DEKONTU (sahibi, 29.11.2026): dekont kendi para biriminde okunur;
+ * mağaza kasada kaç TL saydığını YAZAR, sistem kuru gösterir (TL ÷ döviz).
+ * TL girilmeden dekont kasada 0 sayılır ve mağaza günü kilitleyemez.
+ */
+function ForeignReceiptTry({ upload, receipt }: { upload: UploadRow; receipt: BankReceipt }) {
+  const utils = trpc.useUtils();
+  const meta = (upload.user_meta_json as {
+    receipt_amount_try?: number;
+    receipt_try_by_name?: string;
+    receipt_try_at?: string;
+  } | null) ?? {};
+  const fx = num(receipt.amount);
+  const tl = meta.receipt_amount_try ?? null;
+  const rate = receipt.fx_rate_used != null ? num(receipt.fx_rate_used) : tl != null && fx > 0 ? tl / fx : null;
+  const [editing, setEditing] = useState(tl == null);
+  const [value, setValue] = useState<number | undefined>(tl ?? undefined);
+  const save = trpc.upload.setReceiptTry.useMutation({
+    onSuccess: () => {
+      toast.success("TL karşılığı kaydedildi");
+      setEditing(false);
+      utils.upload.listForStoreDate.invalidate();
+      utils.dailyRecord.entriesForStoreDate.invalidate();
+      utils.dailyRecord.reconciliation.invalidate();
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const cur = receipt.currency;
+  const preview = value != null && value > 0 && fx > 0 ? value / fx : null;
+
+  if (!editing && tl != null && rate != null) {
+    return (
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg bg-muted/60 px-3 py-2 text-sm">
+        <span>
+          Kasada sayılan: <span className="font-semibold tabular-nums">{TRY_FMT.format(tl)} ₺</span>
+        </span>
+        <span className="tabular-nums">
+          Kur: <span className="font-semibold">{TRY_FMT.format(rate)}</span>
+          <span className="text-muted-foreground">
+            {" "}
+            ({TRY_FMT.format(tl)} ÷ {TRY_FMT.format(fx)} {cur})
+          </span>
+        </span>
+        {meta.receipt_try_by_name ? (
+          <span className="text-xs text-muted-foreground">
+            {meta.receipt_try_by_name}
+            {meta.receipt_try_at ? ` · ${new Date(meta.receipt_try_at).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}
+          </span>
+        ) : null}
+        <button type="button" onClick={() => setEditing(true)} className="text-xs font-medium text-primary hover:underline">
+          Değiştir
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-950">
+      <div className="font-semibold">
+        Bu dekont {TRY_FMT.format(fx)} {cur}. Kasada kaç TL olarak saydınız?
+      </div>
+      <div className="mt-0.5 text-xs text-amber-900/80">
+        TL karşılığı yazılmadan dekont kasada sayılmaz ve gün kilitlenemez.
+      </div>
+      <form
+        className="mt-2 flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value == null || value <= 0) return;
+          save.mutate({ id: upload.id, amount_try: Math.round(value * 100) / 100 });
+        }}
+      >
+        <div className="w-44">
+          <MoneyInput placeholder="0,00" value={value} onChange={setValue} aria-label="Kasada sayılan TL" />
+        </div>
+        <span className="text-xs">₺</span>
+        <Button type="submit" size="sm" disabled={value == null || value <= 0 || save.isPending}>
+          Kaydet
+        </Button>
+        {preview != null ? (
+          <span className="text-xs tabular-nums text-amber-900/80">
+            Kur: {TRY_FMT.format(preview)} ({cur} başına)
+          </span>
+        ) : null}
+      </form>
+    </div>
+  );
+}
 void ExpenseDetails;
 
 /**

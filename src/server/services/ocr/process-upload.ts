@@ -1050,13 +1050,29 @@ async function runBankReceipt(upload: Upload, buffer: Buffer, cachedRaw?: unknow
       "İban dekontundan tutar okunamadı — manuel düzenleme gerekli"
     );
   }
-  const amount_try = parsed.currency === "TRY" ? parsed.amount : parsed.amount; // FX Phase 5
+  // DÖVİZ DEKONTU (sahibi, 29.11.2026): GBP/EUR/USD dekont kendi para biriminde
+  // okunur ve öyle kalır; kasaya kaç TL olarak sayıldığını MAĞAZA yükledikten sonra
+  // yazar (upload.setReceiptTry). Girilene kadar kasada 0 sayılır ve mağaza günü
+  // kilitleyemez — 190 GBP'nin 190 TL sayılmasının önüne geçer. Kur = TL ÷ döviz.
+  const foreign = parsed.currency !== "TRY";
+  const tryMeta = (upload.user_meta_json as { receipt_amount_try?: number } | null)?.receipt_amount_try;
+  const tlGiven = foreign && typeof tryMeta === "number" && tryMeta > 0 ? tryMeta : null;
+  const amount_try = foreign ? tlGiven ?? 0 : parsed.amount;
+  const fx_rate_used = tlGiven != null ? Math.round((tlGiven / parsed.amount) * 10000) / 10000 : null;
+  if (foreign) {
+    Object.assign(parsed as Record<string, unknown>, {
+      fx_needs_try: tlGiven == null,
+      amount_try: tlGiven,
+      fx_rate: fx_rate_used,
+    });
+  }
   const fields = {
     bank_name: parsed.bank_name,
     iban: parsed.iban,
     amount: parsed.amount,
     currency: parsed.currency,
     amount_try,
+    fx_rate_used,
     deposit_date: new Date(`${parsed.deposit_date}T00:00:00.000Z`),
     is_manual: false,
   };
@@ -1067,7 +1083,7 @@ async function runBankReceipt(upload: Upload, buffer: Buffer, cachedRaw?: unknow
       where: {
         daily_record: { store_id: scope.store_id },
         deposit_date: fields.deposit_date,
-        amount_try,
+        ...(foreign ? { amount: parsed.amount, currency: parsed.currency } : { amount_try }),
         NOT: { upload_id: upload.id },
       },
       select: { upload_id: true, iban: true, bank_name: true },
@@ -1080,7 +1096,7 @@ async function runBankReceipt(upload: Upload, buffer: Buffer, cachedRaw?: unknow
       (c) => !c.bank_name || !parsed.bank_name || bankKey(c.bank_name) === bankKey(parsed.bank_name)
     );
     if (dup?.upload_id) {
-      await failAsDuplicate(upload, dup.upload_id, `Bu İban dekontu (${fmtDateTr(parsed.deposit_date)}, ${amount_try} ₺)`);
+      await failAsDuplicate(upload, dup.upload_id, `Bu İban dekontu (${fmtDateTr(parsed.deposit_date)}, ${foreign ? `${parsed.amount} ${parsed.currency}` : `${amount_try} ₺`})`);
       return;
     }
   }

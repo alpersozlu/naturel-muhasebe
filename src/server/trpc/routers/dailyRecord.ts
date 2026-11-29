@@ -181,6 +181,25 @@ export const dailyRecordRouter = router({
         }
       }
 
+      // Döviz dekontu (GBP/EUR/USD): kasada kaç TL sayıldığı yazılmadan gün kapanmaz (29.11.2026).
+      if (!isAdmin(ctx.user)) {
+        const fxOpen = await ctx.prisma.upload.count({
+          where: {
+            type: "bank_receipt",
+            status: { in: ["parsed", "confirmed"] },
+            parsed_data_json: { path: ["fx_needs_try"], equals: true },
+            daily_record: dr.merge_group_id ? { merge_group_id: dr.merge_group_id } : { id: dr.id },
+          },
+        });
+        if (fxOpen > 0) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Döviz (GBP/EUR/USD) dekontu var: kasada kaç TL olarak saydığınızı dekont kartına yazın, sonra günü kilitleyin.",
+          });
+        }
+      }
+
       // A document flagged by the authenticity screening waits for an admin.
       // Until then only an admin can close the day.
       if (!isAdmin(ctx.user)) {

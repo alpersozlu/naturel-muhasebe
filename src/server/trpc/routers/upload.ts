@@ -10,9 +10,10 @@ import {
   uploadIdSchema,
   uploadFixExpenseAmountSchema,
   uploadFixReceiptAmountSchema,
+  uploadSetReceiptTrySchema,
   uploadsForStoreDateSchema,
 } from "@/lib/zod-schemas/upload";
-import { withAudit } from "../middleware/audit";
+import { withAudit, withAuditProtected } from "../middleware/audit";
 import { computeDay, persistVerification } from "@/server/services/verification/compute";
 import { assertCanAccessStore } from "@/lib/auth/permissions";
 import {
@@ -898,6 +899,56 @@ export const uploadRouter = router({
         })
       );
       return { ok: true };
+    }),
+
+  /**
+   * DÖVİZ DEKONTU → TL (sahibi, 29.11.2026): "Pound gibi IBAN olunca pound olarak
+   * okusun, ama kaç TL olarak mağaza saydığını yükledikten sonra yazılı girsin;
+   * sonra döviz kurunu kaçtan hesapladıklarını göster." Dekont yeniden OKUNMAZ;
+   * girilen TL kasaya yazılır, kur = TL ÷ dekont tutarı. Yeniden okumada da
+   * user_meta'daki TL kullanılır (process-upload runBankReceipt).
+   */
+  setReceiptTry: withAuditProtected("Upload")
+    .input(uploadSetReceiptTrySchema)
+    .mutation(async ({ ctx, input }) => {
+      const upload = await ctx.prisma.upload.findUnique({
+        where: { id: input.id },
+        include: { daily_record: true, bank_receipt: true },
+      });
+      if (!upload) throw new TRPCError({ code: "NOT_FOUND" });
+      await assertCanAccessStore(ctx.user, upload.daily_record.store_id);
+      const br = upload.bank_receipt;
+      if (upload.type !== "bank_receipt" || !br) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Yalnız okunmuş İban dekontu için kullanılabilir." });
+      }
+      if (br.currency === "TRY") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Bu dekont zaten TL." });
+      }
+      if (upload.daily_record.status === "locked" && ctx.user.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Gün kilitli — yalnız yönetici değiştirebilir." });
+      }
+      const amount = Number(br.amount);
+      const fx = Math.round((input.amount_try / amount) * 10000) / 10000;
+      const who = ctx.user.full_name ?? ctx.user.email;
+      const meta = (upload.user_meta_json as Record<string, unknown> | null) ?? {};
+      const parsed = (upload.parsed_data_json as Record<string, unknown> | null) ?? {};
+      await ctx.prisma.$transaction([
+        ctx.prisma.bankReceipt.update({ where: { id: br.id }, data: { amount_try: input.amount_try, fx_rate_used: fx } }),
+        ctx.prisma.upload.update({
+          where: { id: upload.id },
+          data: {
+            user_meta_json: {
+              ...meta,
+              receipt_amount_try: input.amount_try,
+              receipt_try_by: ctx.user.id,
+              receipt_try_by_name: who,
+              receipt_try_at: new Date().toISOString(),
+            },
+            parsed_data_json: { ...parsed, fx_needs_try: false, amount_try: input.amount_try, fx_rate: fx },
+          },
+        }),
+      ]);
+      return { id: upload.id, amount: amount, currency: br.currency, amount_try: input.amount_try, fx_rate: fx };
     }),
 
   /**
