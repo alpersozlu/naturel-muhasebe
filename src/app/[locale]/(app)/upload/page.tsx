@@ -28,6 +28,7 @@ import { MaviGiftVoucherCard } from "@/components/upload/mavi-gift-voucher-card"
 import { CumulativeMergeCard } from "@/components/upload/cumulative-merge-card";
 import { HotelCardUpload } from "@/components/upload/hotel-card-upload";
 import { PosFaultCard } from "@/components/upload/pos-fault-card";
+import { StaffPayCard } from "@/components/upload/staff-pay-card";
 import { UploadList } from "@/components/upload/upload-list";
 import { ReconciliationPanel } from "@/components/upload/reconciliation-panel";
 import { MergeWizard } from "@/components/upload/merge-wizard";
@@ -221,6 +222,8 @@ export default function UploadPage() {
         <GiftVoucherCard storeId={sel.storeId} date={sel.date} />
         <ManualInvoiceCard storeId={sel.storeId} date={sel.date} />
         <CashAdvanceCard storeId={sel.storeId} date={sel.date} />
+        {/* Personel Ödemesi — kasadan günlük ücret; kasada nakit çıkışı + Maaşlar'a ödendi */}
+        <StaffPayCard storeId={sel.storeId} date={sel.date} />
         <CorporatePurchaseCard
           storeId={sel.storeId}
           date={sel.date}

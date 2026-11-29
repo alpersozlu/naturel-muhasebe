@@ -710,21 +710,27 @@ model CashAdvance {
   staff_role StaffRole?
   staff_name String?
 
-  amount          Decimal         @db.Decimal(14, 2)
-  currency        Currency        @default(TRY)
-  amount_try      Decimal         @db.Decimal(14, 2)
-  fx_rate_used    Decimal?        @db.Decimal(10, 4)
-  category        ExpenseCategory
-  description     String?
-  receipt_url     String? // Opsiyonel fiş
+  amount              Decimal          @db.Decimal(14, 2)
+  currency            Currency         @default(TRY)
+  amount_try          Decimal          @db.Decimal(14, 2)
+  fx_rate_used        Decimal?         @db.Decimal(10, 4)
+  category            ExpenseCategory
+  description         String?
+  receipt_url         String? // Opsiyonel fiş
   /// Masraf muhasebesi satırı (yönetici düzeltmesi; boşsa otomatik çözülür)
-  masraf_category String?
+  masraf_category     String?
+  /// Kasadan personel ödemesi (28.11.2026): bordro kişisi ve ödenen çalışma günü.
+  /// worked_days doluysa o ayın bordro satırı bu günlerin toplamına göre yazılır.
+  payroll_employee_id String?
+  payroll_employee    PayrollEmployee? @relation(fields: [payroll_employee_id], references: [id])
+  worked_days         Decimal?         @db.Decimal(5, 2)
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
   @@index([daily_record_id])
   @@index([employee_id])
+  @@index([payroll_employee_id])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1483,6 +1489,7 @@ model PayrollEmployee {
   hr_leave_openings  HrLeaveOpening[]
   hr_profile         HrProfile?
   advance_dismissals PayrollAdvanceDismissal[]
+  cash_advances      CashAdvance[]
 
   @@index([store_id])
   @@index([status])

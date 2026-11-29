@@ -17,6 +17,7 @@ import {
   unlinkCashAdvanceFromPayroll,
 } from "@/server/services/payroll/cash-link";
 import { z } from "zod";
+import { settleDayPayLine } from "@/server/services/payroll/day-pay";
 
 export const cashAdvanceRouter = router({
   /** List recent cash advances for a given store+date. */
@@ -145,6 +146,7 @@ export const cashAdvanceRouter = router({
           // Maaş ve Prim/Avans'ta kişi zorunlu; diğer kategorilerde null
           staff_role: staffRole,
           staff_name: staffName,
+          payroll_employee_id: payrollEmployeeId,
         },
         include: { employee: { select: { full_name: true, email: true } } },
       });
@@ -185,6 +187,13 @@ export const cashAdvanceRouter = router({
       const un = await unlinkCashAdvanceFromPayroll(ctx.prisma, input.id);
       if (un.blocked) throw new TRPCError({ code: "BAD_REQUEST", message: un.blocked });
       await ctx.prisma.cashAdvance.delete({ where: { id: input.id } });
+      // Kasadan günlük ödeme silindi: o ayın bordro satırı kalan günlere göre yeniden yazılır.
+      if (adv.worked_days != null && adv.payroll_employee_id) {
+        const d = adv.daily_record.date;
+        await settleDayPayLine(ctx.prisma, adv.payroll_employee_id, d.getUTCFullYear(), d.getUTCMonth() + 1).catch((e) =>
+          console.error("[cashAdvance.delete] gün satırı yeniden yazılamadı", e)
+        );
+      }
       return { ok: true, payroll_entry_removed: un.removed };
     }),
 });

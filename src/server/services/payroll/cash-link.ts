@@ -1,6 +1,7 @@
 import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import { normalizeName } from "@/server/services/payroll/nebim-revenue";
+import { settleDayPayLine } from "@/server/services/payroll/day-pay";
 
 /**
  * KASADAN YAPILAN MAAŞ / PRİM / AVANS ÖDEMESİ → MAAŞLAR (sahibi, 13.11.2026).
@@ -119,7 +120,7 @@ export async function linkCashAdvanceToPayroll(
   const existing = await prisma.payrollEntry.findUnique({ where: { cash_advance_id: adv.id }, select: { id: true } });
   if (existing) return { linked: false, reason: "already" };
 
-  let employeeId = opts.employee_id ?? null;
+  let employeeId = opts.employee_id ?? adv.payroll_employee_id ?? null;
   if (!employeeId) {
     if (!adv.staff_name) return { linked: false, reason: "no_person" };
     const all = await prisma.payrollEmployee.findMany({
@@ -165,6 +166,10 @@ export async function linkCashAdvanceToPayroll(
       created_by_name: opts.user_name,
     },
   });
+  // Kasadan günlük ödeme: satır o ay ödenen günlerin toplamına göre yazılır.
+  if (adv.worked_days != null) {
+    await settleDayPayLine(prisma, employeeId, period.year, period.month);
+  }
   return {
     linked: true,
     entry_id: entry.id,
@@ -189,7 +194,7 @@ export async function syncCashAdvancesForPeriod(
   const candidates = await prisma.cashAdvance.findMany({
     where: {
       category: { in: [...PAYROLL_CASH_CATEGORIES] },
-      staff_name: { not: null },
+      OR: [{ staff_name: { not: null } }, { payroll_employee_id: { not: null } }],
       daily_record: { date: { gte: from, lt: to } },
     },
     select: { id: true },
