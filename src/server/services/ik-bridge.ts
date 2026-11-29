@@ -7,7 +7,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * tarafta aynı ortam değişkeni BRIDGE_SECRET — kendisi hiç iletilmez, yalnız
  * gövdenin HMAC-SHA256 imzası gider; gövdedeki `exp` en çok 5 dk ileri.
  *
- *   İK → Muhasebe  /api/bridge/ik        snapshot · finance · terminate
+ *   İK → Muhasebe  /api/bridge/ik        snapshot · finance · terminate · hire
  *   Muhasebe → İK  {IK_URL}/api/bridge/muhasebe   payroll_month (Maaşlar önerisi)
  */
 const MAX_AHEAD_S = 300;
