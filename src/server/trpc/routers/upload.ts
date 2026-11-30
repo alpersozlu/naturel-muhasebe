@@ -835,8 +835,12 @@ export const uploadRouter = router({
    * Erdal Fındık 470 ₺ → 620, Kemal Deniz 1.799,90 → 1.889 okunmuştu). Kilitli
    * günde yalnız yönetici. Fatura aynı fotoğrafla yeniden işlenir, tutar
    * verilenle yazılır; eski okuma ham kayıtta kalır.
+   *
+   * Mağaza kullanıcısına AÇIK (yetki: assertCanAccessStore) — 30.11.2026'ya
+   * kadar yanlışlıkla yalnız yöneticiye açıktı, mağaza "FORBIDDEN" alıyordu
+   * (Mavi Lefkoşa 29.11 terzi faturası 18.600).
    */
-  confirmExpenseAmount: withAudit("Upload")
+  confirmExpenseAmount: withAuditProtected("Upload")
     .input(uploadFixExpenseAmountSchema)
     .mutation(async ({ ctx, input }) => {
       const upload = await ctx.prisma.upload.findUnique({ where: { id: input.id }, include: { daily_record: true } });
