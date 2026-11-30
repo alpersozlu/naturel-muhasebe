@@ -29,7 +29,7 @@ import { EntryDialog, type EntryKind } from "../entry-dialog";
 import { overtimeApplyDecision } from "../overtime-apply";
 import { StatusToggleButton } from "../status-toggle";
 import { draftBase, draftFromLine, draftPayload, draftToInput, numOf, sameDraft, type LineDraft } from "./line-draft";
-import { categoryLabel, Chip, otherPremiums, salaryPaid } from "./parts";
+import { categoryLabel, Chip, otherPremiums, salaryPaid, SalaryBasis } from "./parts";
 
 type Overtime = KolayikMonth["overtime"][number];
 type Tab = "ozet" | "duzenle" | "kayitlar";
@@ -133,6 +133,11 @@ export function PersonSheet({
                 <span>
                   {line.position} · {line.store_name} · {PAY_METHOD_SHORT[line.pay_method]}
                 </span>
+                {!line.paid_by_day ? (
+                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground tabular-nums">
+                    {money(line.card_base_salary)} <SalaryBasis basis={line.salary_basis} />
+                  </span>
+                ) : null}
                 {line.employee_status === "left" ? <Chip tone="muted">ayrıldı</Chip> : line.employee_status === "inactive" ? <Chip tone="muted">pasif</Chip> : null}
                 {c.commission.special ? <Chip tone="carry">ÖZEL</Chip> : null}
               </SheetDescription>

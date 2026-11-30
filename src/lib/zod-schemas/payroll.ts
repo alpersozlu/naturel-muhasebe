@@ -84,6 +84,8 @@ export const lineUpdateSchema = z.object({
   base_salary: money.optional(),
   /** Satırın anlık profili — pasif personel aktif yapılıp satış asistanı olunca (Neçirvan, 03.11.2026) */
   commission_profile: commissionProfileEnum.optional(),
+  /** Satırın anlık ünvanı — görev değişikliği o aydan geçerliyse (Zeynep Taşçı Kasiyer, 30.11.2026) */
+  position: z.string().trim().min(2).max(80).optional(),
   overtime_hours: z.number().min(0).max(400).optional(),
   /** Günle ödenen personel: o ay çalıştığı gün — baz maaş sunucuda bundan hesaplanır */
   worked_days: z.number().min(0).max(31).nullable().optional(),

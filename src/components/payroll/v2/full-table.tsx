@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { PeriodView } from "@/server/services/payroll/period";
 import { PAY_METHOD_SHORT } from "@/server/services/payroll/rules";
 import { money } from "../format";
-import { Chip, Dash, otherPremiums, ROW, StepHeader, StoreShell, TD, TH } from "./parts";
+import { Chip, Dash, otherPremiums, ROW, SalaryBasis, StepHeader, StoreShell, TD, TH } from "./parts";
 
 /**
  * TÜM TABLO — ayın bütün kalemleri kişi kişi, tek tabloda (eski master
@@ -35,7 +35,7 @@ export function FullTable({ data, onOpenLine }: { data: PeriodView; onOpenLine: 
                 <thead>
                   <tr>
                     <th className={TH}>Çalışan</th>
-                    <th className={cn(TH, "w-[9%]")}>Baz</th>
+                    <th className={cn(TH, "w-[11%]")}>Maaş (net / brüt)</th>
                     <th className={cn(TH, "w-[9%]")}>Mesai</th>
                     <th className={cn(TH, "w-[9%]")}>Satış primi</th>
                     <th className={cn(TH, "w-[9%]")}>Diğer prim</th>
@@ -60,7 +60,15 @@ export function FullTable({ data, onOpenLine }: { data: PeriodView; onOpenLine: 
                             {l.employee_status === "left" ? " · ayrıldı" : l.employee_status === "inactive" ? " · pasif" : ""}
                           </div>
                         </td>
-                        <td className={TD}>{l.base_salary > 0 ? money(l.base_salary) : <Dash />}</td>
+                        <td className={TD}>
+                          {l.base_salary > 0 ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              {money(l.base_salary)} <SalaryBasis basis={l.salary_basis} />
+                            </span>
+                          ) : (
+                            <Dash />
+                          )}
+                        </td>
                         <td className={TD}>{c.overtime_amount > 0.005 ? money(c.overtime_amount) : <Dash />}</td>
                         <td className={TD}>{c.commission.final > 0.005 ? money(c.commission.final) : <Dash />}</td>
                         <td className={TD}>{other > 0.005 ? money(other) : <Dash />}</td>

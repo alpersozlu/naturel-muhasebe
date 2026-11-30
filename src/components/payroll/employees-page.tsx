@@ -26,6 +26,7 @@ import {
   isOvertimeOnlyPosition,
 } from "@/server/services/payroll/rules";
 import { STATUS_LABEL, dmy, money, todayIso } from "./format";
+import { SalaryBasis } from "./v2/parts";
 
 type Emp = inferRouterOutputs<AppRouter>["payroll"]["employees"]["list"][number];
 type Loan = inferRouterOutputs<AppRouter>["payroll"]["loans"]["list"][number];
@@ -120,7 +121,7 @@ export function EmployeesPage() {
                 <th className="px-4 py-2 text-left font-medium">Çalışan</th>
                 <th className="px-3 py-2 text-left font-medium">Pozisyon</th>
                 <th className="px-3 py-2 text-left font-medium">Komisyon</th>
-                <th className="px-3 py-2 text-right font-medium">Baz (NET)</th>
+                <th className="px-3 py-2 text-right font-medium">Maaş (net / brüt)</th>
                 <th className="px-3 py-2 text-left font-medium">Ödeme</th>
                 <th className="px-3 py-2 text-left font-medium">Banka</th>
                 <th className="px-3 py-2 text-left font-medium">Durum</th>
@@ -136,7 +137,7 @@ export function EmployeesPage() {
                       {[
                         e.paid_month_early ? "bir ay önceden ödenir" : null,
                         !e.is_registered ? "kayıtsız" : null,
-                        e.is_gross_minimum ? "brüt asgari" : null,
+                        e.is_gross_minimum ? "brüt asgari üzerinden nakit" : null,
                         e.paid_by_day ? "günle ödenir" : null,
                         e.perfume_eligible ? "parfüm primi" : null,
                         e.garment_eligible ? "giysi primi" : null,
@@ -149,7 +150,11 @@ export function EmployeesPage() {
                   </td>
                   <td className="px-3 py-2">{e.position}</td>
                   <td className="px-3 py-2 text-muted-foreground">{PROFILE_SHORT[e.commission_profile]}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{money(e.base_salary)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    <span className="inline-flex items-center gap-1.5">
+                      {money(e.base_salary)} <SalaryBasis basis={e.is_gross_minimum ? "brüt" : "net"} />
+                    </span>
+                  </td>
                   <td className="px-3 py-2">{PAY_METHOD_SHORT[e.pay_method]}</td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">
                     {e.pay_method === "garanti" ? (

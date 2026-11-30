@@ -8,7 +8,7 @@ import { PAY_METHOD_SHORT } from "@/server/services/payroll/rules";
 import type { BatchChoice } from "../batch-dialog";
 import { money } from "../format";
 import { BatchList } from "./batch-list";
-import { Chip, Dash, ROW, salaryPaid, StepHeader, StoreShell, TD, TH } from "./parts";
+import { Chip, Dash, ROW, salaryPaid, SalaryBasis, StepHeader, StoreShell, TD, TH } from "./parts";
 
 /**
  * 2. ADIM — MAAŞ (ÖDEME 1). Her satır bir denklemdir:
@@ -96,7 +96,7 @@ export function StepSalary({
                 <thead>
                   <tr>
                     <th className={TH}>Çalışan</th>
-                    <th className={cn(TH, "w-[14%]")}>Baz maaş</th>
+                    <th className={cn(TH, "w-[14%]")}>Maaş (net / brüt)</th>
                     <th className={cn(TH, "w-[14%]")}>Ek · kesinti</th>
                     <th className={cn(TH, "w-[14%]")}>Avans</th>
                     <th className={cn(TH, "w-[14%]")}>Ödenen</th>
@@ -132,7 +132,13 @@ function SalaryRow({ l, onOpen }: { l: ComputedLine; onOpen: () => void }) {
         </div>
       </td>
       <td className={TD}>
-        {l.paid_by_day ? <span className="text-muted-foreground">günle ödenir</span> : money(l.base_salary)}
+        {l.paid_by_day ? (
+          <span className="text-muted-foreground">günle ödenir</span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            {money(l.base_salary)} <SalaryBasis basis={l.salary_basis} />
+          </span>
+        )}
         {!l.paid_by_day && l.worked_days != null ? <div className="text-sm text-muted-foreground">{l.worked_days} gün</div> : null}
       </td>
       <td className={TD}>

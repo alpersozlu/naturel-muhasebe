@@ -85,6 +85,9 @@ export type ComputedLine = {
   brand_name: string;
   full_name: string;
   position: string;
+  /** Maaş brüt mü net mi (sahibi, 30.11.2026: "kimin maaşı nedir net görebilmeliyim"):
+   *  brüt = brüt asgari üzerinden nakit çalışan (is_gross_minimum), diğerleri net. */
+  salary_basis: "brüt" | "net";
   commission_profile: LineInput["commission_profile"];
   pay_method: "garanti" | "ziraat" | "cash";
   bank_account_name: string | null;
@@ -147,6 +150,7 @@ export function computeFromLine(
     brand_name: l.store.brand.name,
     full_name: e.full_name,
     position: l.position,
+    salary_basis: e.is_gross_minimum ? "brüt" : "net",
     commission_profile: l.commission_profile,
     pay_method: e.pay_method,
     bank_account_name: e.bank_account_name,

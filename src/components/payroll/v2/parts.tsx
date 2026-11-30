@@ -30,6 +30,25 @@ export function Chip({ tone = "muted", children, className }: { tone?: Tone; chi
   );
 }
 
+/**
+ * Maaşın türü — her tutarın yanında açıkça (sahibi, 30.11.2026). NET: eline
+ * geçen. BRÜT: brüt asgari üzerinden nakit çalışan; tutar brüttür.
+ */
+export function SalaryBasis({ basis, className }: { basis: "brüt" | "net"; className?: string }) {
+  return (
+    <span
+      title={basis === "brüt" ? "Brüt maaş — brüt asgari üzerinden nakit çalışır" : "Net maaş — eline geçen tutar"}
+      className={cn(
+        "inline-flex items-center rounded px-1.5 py-px align-middle text-[10px] font-semibold uppercase tracking-wider ring-1",
+        basis === "brüt" ? "bg-amber-50 text-amber-800 ring-amber-300" : "bg-slate-50 text-slate-600 ring-slate-200",
+        className
+      )}
+    >
+      {basis}
+    </span>
+  );
+}
+
 export const Dash = () => <span className="text-muted-foreground/60">—</span>;
 
 /** Küçük başlık etiketi (tablo başlıkları, alan adları). 12 px'in altına inmez. */

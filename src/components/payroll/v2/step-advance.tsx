@@ -10,7 +10,7 @@ import { ADVANCE_WARN_SHARE } from "@/server/services/payroll/rules";
 import type { BatchChoice } from "../batch-dialog";
 import { dmy, money, pct } from "../format";
 import { BatchList } from "./batch-list";
-import { Chip, Dash, ROW, StepHeader, TD, TH } from "./parts";
+import { Chip, Dash, ROW, SalaryBasis, StepHeader, TD, TH } from "./parts";
 
 /**
  * 1. ADIM — AVANS. Ay ortasında verilen avans; ay başındaki maaştan düşer.
@@ -88,7 +88,15 @@ export function StepAdvance({
                         <div className="text-sm text-muted-foreground">{l.position}</div>
                       </td>
                       <td className={cn(TD, "text-left text-muted-foreground")}>{l.store_name}</td>
-                      <td className={TD}>{l.base_salary > 0 ? money(l.base_salary) : <Dash />}</td>
+                      <td className={TD}>
+                        {l.base_salary > 0 ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            {money(l.base_salary)} <SalaryBasis basis={l.salary_basis} />
+                          </span>
+                        ) : (
+                          <Dash />
+                        )}
+                      </td>
                       <td className={cn(TD, "font-semibold")}>{money(l.calc.advances_total)}</td>
                       <td className={TD}>{share == null ? <Dash /> : high ? <Chip tone="wait">{pct(share)} · sınırın üstünde</Chip> : pct(share)}</td>
                     </tr>
