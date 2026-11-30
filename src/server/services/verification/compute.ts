@@ -2,6 +2,9 @@ import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import { MAVI_WIRE_IN_KASA_FROM, TOLERANCE_TL } from "@/lib/constants";
 
+/** Özet kart − yüklenen POS fişleri bu tutarı aşarsa Z satırı "POS eksik" uyarısı verir. */
+export const POS_SHORT_WARN_TL = 1000;
+
 export type ComparisonRow = {
   label: string;
   document_total: number; // Yüklenmiş belgelerden toplam (TRY)
@@ -21,6 +24,13 @@ export type ComparisonRow = {
     summary_card?: number;
     /** Hard floor: Z may never be below this = max(POS slips, summary card). */
     hard_floor?: number;
+    /**
+     * Özetin kart satışı yüklenen POS fişlerinden bu kadar fazla (> 1.000 TL):
+     * fiş eksik olabilir — Z eksik fişe göre ölçüldüğü için "Uygun" yanıltır.
+     * Yalnız uyarı, kilidi engellemez (sahibi, 30.11.2026 — Mavi Girne 23.11:
+     * İş Bankası fişi yüklenmemiş, 77.399,41 eksik, Z yine "Uygun" görünüyordu).
+     */
+    pos_short?: number;
   };
   /** Nakit satırı için bileşim — UI alt satırda detay gösterir */
   cash_breakdown?: {
@@ -441,6 +451,7 @@ export async function computeDay(
         // Uploaded POS slips total; the summary's card line only when no
         // slip was uploaded (owner, 01.10.2026).
         hard_floor: zHardFloor,
+        ...(posSumTRY > 0 && ccTotal - posSumTRY > POS_SHORT_WARN_TL ? { pos_short: ccTotal - posSumTRY } : {}),
       },
     },
     {

@@ -27,7 +27,7 @@ export function ComparisonPanel({
       summary_total: number;
       difference: number;
       matches: boolean;
-      z_compliance?: { cash_present: boolean; hard_floor?: number };
+      z_compliance?: { cash_present: boolean; hard_floor?: number; summary_card?: number; pos_short?: number };
     }>;
     status: "match" | "mismatch" | "no_data" | "no_summary";
     notes: string | null;
@@ -125,12 +125,22 @@ export function ComparisonPanel({
                       {z.cash_present ? "hedef: kart × 1,05" : "hedef: kart"}
                     </div>
                   ) : null}
+                  {z?.pos_short ? (
+                    <div className="text-[11px] text-amber-700">
+                      özet kart {fmt(z.summary_card ?? 0)} · fiş eksik {fmt(z.pos_short)}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="col-span-2 text-right text-sm tabular-nums">
                   <FarkCell diff={row.difference} matches={row.matches} />
                 </div>
                 <div className="col-span-1 text-right">
-                  {row.matches ? (
+                  {row.matches && z?.pos_short ? (
+                    <AlertTriangle
+                      className="h-4 w-4 text-amber-600 inline"
+                      aria-label="POS fişi eksik olabilir"
+                    />
+                  ) : row.matches ? (
                     <Check
                       className="h-4 w-4 text-emerald-600 inline"
                       aria-label="Eşleşti"

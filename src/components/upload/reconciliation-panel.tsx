@@ -1193,6 +1193,8 @@ type Row = {
     visa_floor: number;
     sales_ceiling: number;
     cash_present: boolean;
+    summary_card?: number;
+    pos_short?: number;
   };
   cash_breakdown?: {
     gift_voucher: number;
@@ -1305,6 +1307,12 @@ function ComparisonTable({
                       <div className="text-[10px] opacity-70">
                         {r.z_compliance.cash_present ? "Visa × 1.05" : "Visa"}
                       </div>
+                      {r.z_compliance.pos_short ? (
+                        <div className="text-[10px] text-amber-700">
+                          Özet kart {TRY_FMT.format(r.z_compliance.summary_card ?? 0)} · fiş eksik{" "}
+                          {TRY_FMT.format(r.z_compliance.pos_short)}
+                        </div>
+                      ) : null}
                     </span>
                   ) : (
                     <>{TRY_FMT.format(r.summary_total)} ₺</>
@@ -1319,7 +1327,7 @@ function ComparisonTable({
                 </td>
                 <td className="py-2.5 px-3 text-right">
                   {isZ && r.z_compliance ? (
-                    <ZStatusBadge status={r.z_compliance.status} />
+                    <ZStatusBadge status={r.z_compliance.status} posShort={r.z_compliance.pos_short} />
                   ) : (
                     <StatusBadge matches={r.matches} isTotal={isTotal} />
                   )}
@@ -1355,9 +1363,24 @@ function KasaFarki({ diff, matches }: { diff: number; matches: boolean }) {
 
 function ZStatusBadge({
   status,
+  posShort,
 }: {
   status: "passed" | "below_visa" | "above_sales" | "no_z";
+  posShort?: number;
 }) {
+  // Z yüklenen fişlere göre geçti ama özetin kart satışı fişlerden belirgin
+  // fazla: fiş eksik olabilir, "Uygun" yanıltır (30.11.2026).
+  if (status === "passed" && posShort) {
+    return (
+      <span
+        title="Mağaza özetindeki kart satışı yüklenen POS fişlerinden fazla — eksik POS fişi olabilir"
+        className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200"
+      >
+        <AlertTriangle className="h-3 w-3" />
+        POS eksik
+      </span>
+    );
+  }
   if (status === "passed") {
     return (
       <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
