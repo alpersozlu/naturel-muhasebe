@@ -48,6 +48,24 @@ const CATEGORY_LABEL: Record<string, string> = {
   other: "Diğer",
 };
 
+/**
+ * Kategori listesi: Prim/Avans iki ayrı seçenek (sahibi, 30.11.2026) —
+ * "bonus:advance" avans (maaştan düşer), "bonus:prim" prim/ödül (primden düşer).
+ */
+const CATEGORY_OPTIONS: Array<[string, string]> = Object.entries(CATEGORY_LABEL).flatMap(([k, v]): Array<[string, string]> =>
+  k === "bonus"
+    ? [
+        ["bonus:advance", "Avans (maaştan düşer)"],
+        ["bonus:prim", "Prim / Ödül (primden düşer)"],
+      ]
+    : [[k, v]]
+);
+
+function categoryLabel(category: string, payKind: string | null | undefined): string {
+  if (category === "bonus") return payKind === "prim" ? "Prim/Ödül" : "Avans";
+  return CATEGORY_LABEL[category] ?? category;
+}
+
 const STAFF_ROLE_LABEL: Record<string, string> = {
   manager: "Müdür",
   assistant_manager: "Müdür Yardımcısı",
@@ -124,6 +142,7 @@ export function CashAdvanceCard({
         staff_role: undefined,
         staff_name: "",
         payroll_employee_id: "",
+        pay_kind: undefined,
       });
     },
     onError: (e) => toast.error(e.message),
@@ -143,6 +162,7 @@ export function CashAdvanceCard({
     handleSubmit,
     reset,
     control,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<CashAdvanceFormInput>({
     resolver: zodResolver(cashAdvanceFormSchema) as Resolver<CashAdvanceFormInput>,
@@ -155,11 +175,13 @@ export function CashAdvanceCard({
       staff_role: undefined,
       staff_name: "",
       payroll_employee_id: "",
+      pay_kind: undefined,
     },
   });
 
   // Maaş ve Prim/Avans kişiye bağlıdır — bordroya o kişi adına düşer.
   const category = useWatch({ control, name: "category" });
+  const payKind = useWatch({ control, name: "pay_kind" });
   const isPersonal = category === "bonus" || category === "salary";
   // Bordro kadrosunda olmayan biri (dışarıdan, yeni başlayan) için elle isim.
   const [manualName, setManualName] = useState(false);
@@ -256,12 +278,24 @@ export function CashAdvanceCard({
               control={control}
               name="category"
               render={({ field }) => (
-                <Select value={field.value} onValueChange={field.onChange} disabled={disabled}>
+                <Select
+                  value={field.value === "bonus" ? (payKind ? `bonus:${payKind}` : "") : field.value}
+                  onValueChange={(v) => {
+                    if (v.startsWith("bonus:")) {
+                      field.onChange("bonus");
+                      setValue("pay_kind", v.slice(6) as "advance" | "prim", { shouldValidate: true });
+                    } else {
+                      field.onChange(v);
+                      setValue("pay_kind", undefined);
+                    }
+                  }}
+                  disabled={disabled}
+                >
                   <SelectTrigger>
-                    <SelectValue />
+                    <SelectValue placeholder="Seçin — avans mı, prim/ödül mü?" />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(CATEGORY_LABEL).map(([k, v]) => (
+                    {CATEGORY_OPTIONS.map(([k, v]) => (
                       <SelectItem key={k} value={k}>
                         {v}
                       </SelectItem>
@@ -270,6 +304,9 @@ export function CashAdvanceCard({
                 </Select>
               )}
             />
+            {errors.pay_kind ? (
+              <p className="text-xs text-destructive mt-1">{errors.pay_kind.message}</p>
+            ) : null}
           </div>
 
           {useList ? (
@@ -315,7 +352,9 @@ export function CashAdvanceCard({
                     ? `${picked.store_name} kadrosu — kendi bordrosundan düşülür.`
                     : category === "salary"
                       ? "Bu ayki maaşından düşülür."
-                      : "Bu ayki maaşından avans olarak düşülür."}
+                      : payKind === "prim"
+                        ? "Bu ayki priminden düşülür, maaşına dokunulmaz."
+                        : "Bu ayki maaşından avans olarak düşülür."}
                 </p>
                 <button
                   type="button"
@@ -452,7 +491,7 @@ export function CashAdvanceCard({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium truncate">
-                      {TRY_FORMATTER.format(Number(a.amount))} {a.currency} · {CATEGORY_LABEL[a.category]}
+                      {TRY_FORMATTER.format(Number(a.amount))} {a.currency} · {categoryLabel(a.category, a.pay_kind)}
                     </span>
                     {a.payroll_linked ? (
                       <span className="shrink-0 rounded border border-emerald-200 bg-white px-1 py-px text-xs font-medium text-emerald-800">

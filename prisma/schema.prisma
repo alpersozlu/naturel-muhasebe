@@ -724,6 +724,10 @@ model CashAdvance {
   payroll_employee_id String?
   payroll_employee    PayrollEmployee? @relation(fields: [payroll_employee_id], references: [id])
   worked_days         Decimal?         @db.Decimal(5, 2)
+  /// Prim/Avans kategorisinde ödemenin türü (30.11.2026): "advance" = avans,
+  /// o ayın maaşından düşer · "prim" = prim/ödül, primden (Ödeme 2) düşer ve
+  /// ek prime yazılır. Boş = avans (eski kayıtlar).
+  pay_kind            String?
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt

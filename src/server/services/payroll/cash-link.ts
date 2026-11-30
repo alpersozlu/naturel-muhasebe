@@ -38,7 +38,8 @@ export type CashEntryShape = {
 /**
  * Kasadan ödeme bordroda hangi kayda dönüşür?
  *
- * - Prim/Avans → AVANS: ay içinde elden verilen para, o ayın maaşından düşer.
+ * - Avans → AVANS: ay içinde elden verilen para, o ayın maaşından düşer.
+ * - Prim/Ödül → ÖDEME 2 (nakit): primden düşer; tutar ek prime de yazılır.
  * - Maaş → TEKİL ÖDEME: maaşın kasadan ödenen kısmı (Ödeme 1 / Ödeme 2
  *   sahibinin talimatlarıdır, onların yerine geçmez).
  *
@@ -48,8 +49,20 @@ export function cashEntryShape(a: {
   category: PayrollCashCategory;
   storeName: string;
   description?: string | null;
+  pay_kind?: string | null;
 }): CashEntryShape {
   const tail = a.description?.trim() ? ` — ${a.description.trim()}` : "";
+  // Prim / ödül (sahibi, 30.11.2026): maaştan değil primden düşer — Ödeme 2
+  // olarak nakit ödenmiş sayılır. Kazanılan tutar ayrıca ek prime yazılır
+  // (addCashPrimToLine), yoksa primler girilmeden maaş eksik ödenirdi.
+  if (a.category === "bonus" && a.pay_kind === "prim") {
+    return {
+      kind: "payment",
+      category: "payment2",
+      note: `Kasadan nakit prim/ödül (${a.storeName})${tail}`,
+      reference: "DocuFlow kasa primi",
+    };
+  }
   if (a.category === "salary") {
     return {
       kind: "payment",
@@ -64,6 +77,58 @@ export function cashEntryShape(a: {
     note: `Kasadan nakit avans (${a.storeName})${tail}`,
     reference: "DocuFlow kasa avansı",
   };
+}
+
+// ── Kasadan ödenen prim → satırın ek primi ──────────────────────────────────
+const PRIM_TAG = "Kasadan ödül";
+const PRIM_RULE = "Ay sonu ödül toplamı girilince kasadan ödenenler o toplamın İÇİNDE kalmalı.";
+const tl = (n: number) => n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function primSegment(cashAdvanceId: string, date: Date, amount: number, description: string | null): string {
+  const d = date.toISOString().slice(0, 10).split("-").reverse().slice(0, 2).join(".");
+  const desc = description?.trim() ? ` — ${description.trim().replace(/\s*·\s*/g, ", ")}` : "";
+  return `${PRIM_TAG} ${d} ${tl(amount)} ₺${desc} [k:${cashAdvanceId.slice(0, 8)}]`;
+}
+
+/** Ek prim notuna kasadan ödül satırı ekler/çıkarır; kural cümlesi bir kez durur. */
+export function mergePrimNote(prev: string | null, add: string | null, removeId: string | null): string | null {
+  let parts = (prev ?? "").split(" · ").map((x) => x.trim()).filter(Boolean);
+  if (removeId) parts = parts.filter((x) => !(x.startsWith(PRIM_TAG) && x.includes(`[k:${removeId.slice(0, 8)}]`)));
+  parts = parts.filter((x) => x !== PRIM_RULE);
+  if (add) parts.push(add);
+  if (parts.some((x) => x.startsWith(PRIM_TAG))) parts.push(PRIM_RULE);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+export async function addCashPrimToLine(
+  prisma: PrismaClient,
+  lineId: string,
+  adv: { id: string; amount_try: unknown; description: string | null },
+  date: Date
+): Promise<void> {
+  const line = await prisma.payrollLine.findUnique({ where: { id: lineId }, select: { extra_premium: true, extra_premium_note: true } });
+  if (!line) return;
+  const amount = Number(adv.amount_try);
+  await prisma.payrollLine.update({
+    where: { id: lineId },
+    data: {
+      extra_premium: Math.round((Number(line.extra_premium) + amount) * 100) / 100,
+      extra_premium_note: mergePrimNote(line.extra_premium_note, primSegment(adv.id, date, amount, adv.description), null),
+    },
+  });
+}
+
+/** Silinen kasa primi ek primden geri alınır — yalnız not satırı hâlâ duruyorsa (sahibi toplamı elle yazdıysa dokunulmaz). */
+async function removeCashPrimFromLine(prisma: PrismaClient, lineId: string, cashAdvanceId: string, amount: number): Promise<void> {
+  const line = await prisma.payrollLine.findUnique({ where: { id: lineId }, select: { extra_premium: true, extra_premium_note: true } });
+  if (!line || !(line.extra_premium_note ?? "").includes(`[k:${cashAdvanceId.slice(0, 8)}]`)) return;
+  await prisma.payrollLine.update({
+    where: { id: lineId },
+    data: {
+      extra_premium: Math.max(0, Math.round((Number(line.extra_premium) - amount) * 100) / 100),
+      extra_premium_note: mergePrimNote(line.extra_premium_note, null, cashAdvanceId),
+    },
+  });
 }
 
 /** Bordro ünvanından peşin ödeme kartındaki personel rolü. */
@@ -148,6 +213,7 @@ export async function linkCashAdvanceToPayroll(
     category: adv.category,
     storeName: adv.daily_record.store.name,
     description: adv.description,
+    pay_kind: adv.pay_kind,
   });
   const entry = await prisma.payrollEntry.create({
     data: {
@@ -166,6 +232,9 @@ export async function linkCashAdvanceToPayroll(
       created_by_name: opts.user_name,
     },
   });
+  if (adv.category === "bonus" && adv.pay_kind === "prim") {
+    await addCashPrimToLine(prisma, line.id, adv, date);
+  }
   // Kasadan günlük ödeme: satır o ay ödenen günlerin toplamına göre yazılır.
   if (adv.worked_days != null) {
     await settleDayPayLine(prisma, employeeId, period.year, period.month);
@@ -244,5 +313,8 @@ export async function unlinkCashAdvanceFromPayroll(
     };
   }
   await prisma.payrollEntry.delete({ where: { id: entry.id } });
+  if (!entry.voided_at && entry.kind === "payment" && entry.category === "payment2") {
+    await removeCashPrimFromLine(prisma, entry.line_id, cashAdvanceId, Number(entry.amount));
+  }
   return { removed: true };
 }

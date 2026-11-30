@@ -147,6 +147,7 @@ export const cashAdvanceRouter = router({
           staff_role: staffRole,
           staff_name: staffName,
           payroll_employee_id: payrollEmployeeId,
+          pay_kind: input.category === "bonus" ? input.pay_kind ?? "advance" : null,
         },
         include: { employee: { select: { full_name: true, email: true } } },
       });

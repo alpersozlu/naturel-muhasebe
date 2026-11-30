@@ -59,8 +59,8 @@ export function AdvancesDashboard({
             {data?.period_label ?? ""} için avans kaydı yok
           </div>
           <div className="text-sm mt-1">
-            Avanslar /Yükle ve Analiz Et → Faturasız Peşin Ödeme →
-            kategori "Prim/Avans" ile girilir.
+            Avanslar Yükle ve Analiz Et → Faturasız Peşin Ödeme →
+            kategori "Avans" ile girilir. Prim/ödül ödemeleri burada görünmez.
           </div>
         </CardContent>
       </Card>

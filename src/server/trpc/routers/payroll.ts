@@ -53,6 +53,7 @@ import {
   cashEntryShape,
   isPayrollCashCategory,
   syncCashAdvancesForPeriod,
+  addCashPrimToLine,
 } from "@/server/services/payroll/cash-link";
 import { cashVarianceSummary } from "@/server/services/analytics/cash-variance";
 import { IK_REF_PREFIX, ikAdvanceRequests, ikPayrollItems } from "@/server/services/payroll/ik-items";
@@ -1213,6 +1214,7 @@ export const payrollRouter = router({
             store_name: a.daily_record.store.name,
             staff_name: name,
             category: a.category as "salary" | "bonus",
+            pay_kind: a.pay_kind,
             amount: Number(a.amount_try),
             description: a.description,
             line_id: match?.id ?? null,
@@ -1234,8 +1236,9 @@ export const payrollRouter = router({
         category: a.category,
         storeName: a.daily_record.store.name,
         description: a.description,
+        pay_kind: a.pay_kind,
       });
-      return ctx.prisma.payrollEntry.create({
+      const entry = await ctx.prisma.payrollEntry.create({
         data: {
           line_id: line.id,
           period_id: line.period_id,
@@ -1252,6 +1255,10 @@ export const payrollRouter = router({
           created_by_name: ctx.user.full_name ?? ctx.user.email,
         },
       });
+      if (a.category === "bonus" && a.pay_kind === "prim") {
+        await addCashPrimToLine(ctx.prisma, line.id, a, a.daily_record.date);
+      }
+      return entry;
     }),
   }),
 

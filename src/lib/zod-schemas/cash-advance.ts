@@ -26,6 +26,10 @@ const dateOnly = z
 
 export const STAFF_ROLES = ["manager", "assistant_manager", "sales_staff"] as const;
 
+/** Prim/Avans kategorisinde ödeme türü: avans (maaştan) · prim (primden). */
+export const CASH_PAY_KINDS = ["advance", "prim"] as const;
+export type CashPayKind = (typeof CASH_PAY_KINDS)[number];
+
 /**
  * ⚠️ Zod 4 TUZAĞI: `z.union([X, z.null(), z.undefined()])` bir alanı optional
  * YAPMAZ. `isOptional()` yanıltıcı biçimde true döner ama key JSON'da yoksa
@@ -69,6 +73,14 @@ const cashAdvanceBase = z.object({
     .union([z.string().uuid(), z.literal("")])
     .nullish()
     .transform((v) => (v ? v : undefined)),
+  /**
+   * Prim/Avans kategorisinde ödemenin türü (sahibi, 30.11.2026): avans o ayın
+   * maaşından düşer; prim/ödül primden (Ödeme 2) düşer. Seçim zorunlu.
+   */
+  pay_kind: z
+    .enum(CASH_PAY_KINDS)
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 
 /**
@@ -77,9 +89,16 @@ const cashAdvanceBase = z.object({
  * listede yoksa elle yazılır — elle yazıldığında rol de gerekir.
  */
 const requireStaffForAdvance = (
-  val: { category: string; staff_role?: string; staff_name?: string; payroll_employee_id?: string },
+  val: { category: string; staff_role?: string; staff_name?: string; payroll_employee_id?: string; pay_kind?: string },
   ctx: z.RefinementCtx
 ) => {
+  if (val.category === "bonus" && !val.pay_kind) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["pay_kind"],
+      message: "Avans mı, prim/ödül mü? Kategoriden seçin",
+    });
+  }
   if (val.category !== "bonus" && val.category !== "salary") return;
   if (val.payroll_employee_id) return;
   if (!val.staff_name) {
