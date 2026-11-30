@@ -69,8 +69,23 @@ export const employeeCreateSchema = z.object({
   notes: text(2000),
 });
 
+/**
+ * Kısmi güncelleme: YALNIZ gönderilen alanlar değişir. `.partial()` varsayılanları
+ * (`.default(...)`) korur — gönderilmeyen bayraklar varsayılana çekiliyordu
+ * ("Aktif yap / Pasif yap" Necirvan'ın brüt asgari işaretini ve takma adlarını
+ * sildi, 03.11.2026; 30.11.2026'da bulundu). Varsayılanlı alanlar burada düz
+ * optional olarak yeniden tanımlanır.
+ */
 export const employeeUpdateSchema = employeeCreateSchema.partial().extend({
   id: z.string().uuid(),
+  is_registered: z.boolean().optional(),
+  is_gross_minimum: z.boolean().optional(),
+  paid_by_day: z.boolean().optional(),
+  perfume_eligible: z.boolean().optional(),
+  garment_eligible: z.boolean().optional(),
+  paid_month_early: z.boolean().optional(),
+  aliases: z.array(z.string().trim().min(1).max(80)).max(10).optional(),
+  status: employeeStatusEnum.optional(),
 });
 
 export const employeeLeaveSchema = z.object({
