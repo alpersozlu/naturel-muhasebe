@@ -145,6 +145,10 @@ export function usePerformanceUpload({
             if (r.genuine === false) toast.warning(`${f.name}: SAP'nin özgün dışa aktarımı değil — Excel'de yeniden kaydedilmiş`, { duration: 9000 });
           } else {
             toast.success(`${KIND_LABEL[r.kind]} okundu — ${f.name}`);
+            if (r.withdrawn > 0) {
+              toast.warning(`Belgeler artık birbirini tutmuyor — daha önce prim tablosuna aktarılan ${r.withdrawn} kişinin cirosu geri alındı.`, { duration: 15000 });
+              onApplied();
+            }
           }
           read += 1;
         } catch (e) {

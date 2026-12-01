@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { router, adminProcedure } from "../trpc";
 import { withAudit } from "../middleware/audit";
 import {
@@ -248,6 +248,7 @@ export const payrollRouter = router({
             kind: "daily_archive" as const,
             file_name: input.file_name,
             genuine,
+            withdrawn: 0,
             date_min: iso(report.source_date_min),
             date_max: iso(report.source_date_max),
             written: saved.written,
@@ -331,11 +332,14 @@ export const payrollRouter = router({
         create: { period_id: period.id, store_id: store.id, kind: res.parsed.kind, ...data },
         update: { ...data, created_at: new Date() },
       });
+      // Yeni belge kontrolü bozduysa daha önce aktarılan rakamlar bordroda kalmasın.
+      const withdrawn = (await performanceHasError(ctx.prisma, period, store.id)) ? await withdrawPerformance(ctx.prisma, period.id, store.id) : 0;
       return {
         id: row.id,
         kind: res.parsed.kind,
         file_name: row.file_name,
         genuine: row.genuine,
+        withdrawn,
         date_min: null,
         date_max: null,
         written: [] as string[],
@@ -347,6 +351,17 @@ export const payrollRouter = router({
     remove: lineAudited.input(idSchema).mutation(async ({ ctx, input }) => {
       const d = await ctx.prisma.payrollPerformanceDoc.delete({ where: { id: input.id } });
       return { id: d.id };
+    }),
+
+    /**
+     * Belgelerden aktarılan rakamları geri al (çapraz kontrol tutmuyorsa bordroda
+     * durmamalı — sahibi, 01.12.2026: "madem eşleşmedi kaydetmeyelim").
+     */
+    withdraw: lineAudited.input(performanceApplySchema).mutation(async ({ ctx, input }) => {
+      const period = await ctx.prisma.payrollPeriod.findUniqueOrThrow({ where: { id: input.period_id } });
+      if (period.status === "closed") throw new TRPCError({ code: "BAD_REQUEST", message: "Kapalı ay — önce dönemi yeniden aç." });
+      const withdrawn = await withdrawPerformance(ctx.prisma, input.period_id, input.store_id);
+      return { id: input.store_id, withdrawn };
     }),
 
     /**
@@ -1310,6 +1325,48 @@ export const payrollRouter = router({
     }),
   }),
 });
+
+/** Mağazanın o ayki çapraz kontrolünde kırmızı hata var mı? */
+async function performanceHasError(prisma: PrismaClient, period: { id: string; year: number; month: number }, storeId: string): Promise<boolean> {
+  const [docs, lines] = await Promise.all([
+    prisma.payrollPerformanceDoc.findMany({ where: { period_id: period.id, store_id: storeId } }),
+    prisma.payrollLine.findMany({ where: { period_id: period.id, store_id: storeId }, include: { employee: true } }),
+  ]);
+  if (docs.length === 0) return false;
+  const daily = (await loadMonthReps(prisma, [storeId], period.year, period.month)).get(storeId) ?? null;
+  const check = buildPerformanceCheck(
+    docs.map((d) => d.parsed_json as unknown as PerfParsed),
+    lines.map(toPerfRef),
+    daily
+  );
+  return check.flags.some((f) => f.level === "error") || check.rows.some((r) => r.flags.some((f) => f.level === "error"));
+}
+
+const PERF_STAMP = /(?: · )?Performans belgelerinden aktarıldı \([^)]*\): net [\d.]+(?:, denim [\d.]+)?/g;
+
+/**
+ * Belgelerden aktarılmış rakamları geri alır: satır notunda aktarım damgası olan
+ * asistanların denim / denim dışı cirosu ve top-seller işareti silinir, mağaza
+ * cirosu belgelerden geldiyse boşaltılır. Elle girilmiş (damgasız) rakama dokunmaz.
+ */
+async function withdrawPerformance(prisma: PrismaClient, periodId: string, storeId: string): Promise<number> {
+  const lines = await prisma.payrollLine.findMany({
+    where: { period_id: periodId, store_id: storeId, note: { contains: "Performans belgelerinden aktarıldı" } },
+    select: { id: true, note: true },
+  });
+  for (const l of lines) {
+    const note = (l.note ?? "").replace(PERF_STAMP, "").replace(/^ · /, "").trim();
+    await prisma.payrollLine.update({
+      where: { id: l.id },
+      data: { own_revenue_nd: null, own_revenue_denim: null, top_seller: false, note: note || null },
+    });
+  }
+  await prisma.payrollStoreMonth.updateMany({
+    where: { period_id: periodId, store_id: storeId, revenue_source: "performance" },
+    data: { revenue: null, revenue_source: null },
+  });
+  return lines.length;
+}
 
 function toPerfRef(l: {
   id: string;
