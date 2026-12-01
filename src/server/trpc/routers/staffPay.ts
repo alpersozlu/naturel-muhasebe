@@ -56,6 +56,34 @@ export const staffPayRouter = router({
           paid_by_day: true,
         },
       });
+      // Gün üzerinden yazılmış, maaşı henüz ödenmemiş satırı olanlar (açık dönem):
+      // mağaza kimin ne kadar alacağı olduğunu görsün, gün ve tutar dolu gelsin.
+      const dueLines = await ctx.prisma.payrollLine.findMany({
+        where: {
+          employee_id: { in: people.map((p) => p.id) },
+          worked_days: { not: null },
+          base_salary: { gt: 0 },
+          period: { status: "open" },
+        },
+        select: {
+          employee_id: true,
+          base_salary: true,
+          worked_days: true,
+          period: { select: { year: true, month: true } },
+          entries: { where: { voided_at: null, kind: { in: ["payment", "advance"] } }, select: { amount: true } },
+        },
+      });
+      dueLines.sort((a, b) => a.period.year * 100 + a.period.month - (b.period.year * 100 + b.period.month));
+      const due = new Map<string, { year: number; month: number; days: number; amount: number }>();
+      for (const l of dueLines) {
+        if (due.has(l.employee_id)) continue;
+        const paid = l.entries.reduce((s, e) => s + Number(e.amount), 0);
+        const remaining = Math.round((Number(l.base_salary) - paid) * 100) / 100;
+        // Yalnız hiç ödenmemiş satır önerilir; kısmen ödenmişte gün sayısı belirsizdir.
+        if (remaining > 0.5 && paid < 0.005) {
+          due.set(l.employee_id, { year: l.period.year, month: l.period.month, days: Number(l.worked_days), amount: remaining });
+        }
+      }
       return people
         .map((p) => ({
           id: p.id,
@@ -65,6 +93,7 @@ export const staffPayRouter = router({
           end_date: p.end_date ? isoDate(p.end_date) : null,
           left: p.status === "left",
           day_rate: dayRate(Number(p.base_salary)),
+          due: due.get(p.id) ?? null,
         }))
         .sort((a, b) => (b.start_date ?? "").localeCompare(a.start_date ?? "") || a.full_name.localeCompare(b.full_name, "tr"));
     }),

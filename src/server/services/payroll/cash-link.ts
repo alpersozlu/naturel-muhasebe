@@ -1,7 +1,7 @@
 import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import { normalizeName } from "@/server/services/payroll/nebim-revenue";
-import { settleDayPayLine } from "@/server/services/payroll/day-pay";
+import { dayPayTargetLine, settleDayPayLine } from "@/server/services/payroll/day-pay";
 
 /**
  * KASADAN YAPILAN MAAŞ / PRİM / AVANS ÖDEMESİ → MAAŞLAR (sahibi, 13.11.2026).
@@ -197,9 +197,14 @@ export async function linkCashAdvanceToPayroll(
   }
 
   const date = adv.daily_record.date;
-  const period = await prisma.payrollPeriod.findUnique({
-    where: { year_month: { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 } },
-  });
+  // Kasadan günlük ücret: önceki ayın gün üzerinden yazılmış, maaşı kapanmamış
+  // satırı varsa ödeme o aya yazılır (Kasım'da çalışıp Aralık başında ödenen).
+  const earlier = adv.worked_days != null && adv.category === "salary" ? await dayPayTargetLine(prisma, employeeId, date) : null;
+  const period = earlier
+    ? await prisma.payrollPeriod.findUnique({ where: { id: earlier.period_id } })
+    : await prisma.payrollPeriod.findUnique({
+        where: { year_month: { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 } },
+      });
   if (!period) return { linked: false, reason: "no_period" };
   if (period.status === "closed") return { linked: false, reason: "period_closed" };
 
@@ -298,10 +303,10 @@ export async function syncCashAdvancesForPeriod(
 export async function unlinkCashAdvanceFromPayroll(
   prisma: PrismaClient,
   cashAdvanceId: string
-): Promise<{ removed: boolean; blocked?: string }> {
+): Promise<{ removed: boolean; blocked?: string; period?: { year: number; month: number } }> {
   const entry = await prisma.payrollEntry.findUnique({
     where: { cash_advance_id: cashAdvanceId },
-    include: { employee: { select: { full_name: true } } },
+    include: { employee: { select: { full_name: true } }, period: { select: { year: true, month: true } } },
   });
   if (!entry) return { removed: false };
   if (entry.batch_id) {
@@ -316,5 +321,5 @@ export async function unlinkCashAdvanceFromPayroll(
   if (!entry.voided_at && entry.kind === "payment" && entry.category === "payment2") {
     await removeCashPrimFromLine(prisma, entry.line_id, cashAdvanceId, Number(entry.amount));
   }
-  return { removed: true };
+  return { removed: true, period: entry.period };
 }

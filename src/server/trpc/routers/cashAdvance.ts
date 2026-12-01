@@ -191,7 +191,10 @@ export const cashAdvanceRouter = router({
       // Kasadan günlük ödeme silindi: o ayın bordro satırı kalan günlere göre yeniden yazılır.
       if (adv.worked_days != null && adv.payroll_employee_id) {
         const d = adv.daily_record.date;
-        await settleDayPayLine(ctx.prisma, adv.payroll_employee_id, d.getUTCFullYear(), d.getUTCMonth() + 1).catch((e) =>
+        // Ödeme önceki ayın borcuna yazılmış olabilir — bordro kaydının dönemi esas.
+        const py = un.period?.year ?? d.getUTCFullYear();
+        const pm = un.period?.month ?? d.getUTCMonth() + 1;
+        await settleDayPayLine(ctx.prisma, adv.payroll_employee_id, py, pm).catch((e) =>
           console.error("[cashAdvance.delete] gün satırı yeniden yazılamadı", e)
         );
       }

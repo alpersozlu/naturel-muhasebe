@@ -2,7 +2,7 @@ import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import { ensureLines, isoDate } from "./period";
 import { MIN_WAGE, dayPaidBase, dayRate, workedDaysInPeriod } from "./rules";
-import { settleDayPayLine } from "./day-pay";
+import { dayPayDaysForPeriod, settleDayPayLine } from "./day-pay";
 
 /**
  * NATUREL İK'DAN İŞE ALIM / ÇIKIŞ (sahibi, 29.11.2026).
@@ -76,11 +76,8 @@ async function settleMonth(prisma: PrismaClient, employeeId: string, iso: string
   // Bu ay kasadan günlük ödeme yapıldıysa (Yükle ve Analiz › Personel Ödemesi) satırın
   // gün sayısı mağazanın ÖDEDİĞİ günlerdir; takvimden hesaplanan gün onu ezmesin
   // (sahibi, 29.11.2026). Satır o günlerin toplamına göre yeniden yazılır.
-  const monthFrom = new Date(Date.UTC(key.year, key.month - 1, 1));
-  const monthTo = new Date(Date.UTC(key.year, key.month, 1));
-  const tillPaid = await prisma.cashAdvance.count({
-    where: { payroll_employee_id: employeeId, worked_days: { not: null }, daily_record: { date: { gte: monthFrom, lt: monthTo } } },
-  });
+  // (Ödeme sonraki ay yapılıp bu aya yazılmış olabilir — bordro kaydının dönemi esas.)
+  const tillPaid = await dayPayDaysForPeriod(prisma, employeeId, { id: period.id, year: key.year, month: key.month });
   if (tillPaid > 0) {
     const r = await settleDayPayLine(prisma, employeeId, key.year, key.month);
     return r.state === "applied" ? { ...out, state: "applied", days: r.days, amount: r.amount } : { ...out, state: "applied" };

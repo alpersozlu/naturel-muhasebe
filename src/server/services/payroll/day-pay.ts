@@ -42,6 +42,76 @@ export function dayPayNote(days: number, monthlyBase: number): string {
   )} ₺ (Yükle ve Analiz).`;
 }
 
+/**
+ * ÖNCEKİ AYIN GÜNLÜK ÜCRETİ SONRAKİ AY ÖDENİRSE (sahibi, 01.12.2026 — Kanem,
+ * Derimod Mağusa: 24–30 Kasım çalıştı, parası Aralık'ın ilk günlerinde zarftan
+ * ödenecek): ödeme, kasa gününün ayına değil BORCUN OLDUĞU aya yazılır.
+ * Hedef = kişinin ödeme ayından ÖNCEKİ açık dönemlerinde, gün üzerinden
+ * yazılmış (worked_days dolu) ve maaşı henüz kapanmamış EN ESKİ satırı.
+ * Tam ay çalışan kişinin satırına (worked_days boş) asla yönlenmez.
+ */
+export async function dayPayTargetLine(
+  prisma: PrismaClient,
+  employeeId: string,
+  payDate: Date
+): Promise<{ line_id: string; period_id: string; year: number; month: number; remaining: number; days: number } | null> {
+  const y = payDate.getUTCFullYear();
+  const m = payDate.getUTCMonth() + 1;
+  const lines = await prisma.payrollLine.findMany({
+    where: {
+      employee_id: employeeId,
+      worked_days: { not: null },
+      base_salary: { gt: 0 },
+      period: { status: "open", OR: [{ year: { lt: y } }, { year: y, month: { lt: m } }] },
+    },
+    include: {
+      period: { select: { id: true, year: true, month: true } },
+      entries: { where: { voided_at: null, kind: { in: ["payment", "advance"] } }, select: { amount: true } },
+    },
+  });
+  lines.sort((a, b) => a.period.year * 100 + a.period.month - (b.period.year * 100 + b.period.month));
+  for (const l of lines) {
+    const paid = l.entries.reduce((s, e) => s + Number(e.amount), 0);
+    const remaining = Math.round((Number(l.base_salary) - paid) * 100) / 100;
+    if (remaining > 0.5) {
+      return { line_id: l.id, period_id: l.period.id, year: l.period.year, month: l.period.month, remaining, days: Number(l.worked_days) };
+    }
+  }
+  return null;
+}
+
+/**
+ * Bir dönemin satırına sayılan kasadan günlük ödemeler: bordro kaydı BU döneme
+ * bağlı olanlar + bu ayın tarihini taşıyıp henüz hiçbir döneme bağlanmamışlar.
+ */
+export async function dayPayDaysForPeriod(
+  prisma: PrismaClient,
+  employeeId: string,
+  period: { id: string; year: number; month: number }
+): Promise<number> {
+  const pays = await prisma.cashAdvance.findMany({
+    where: { payroll_employee_id: employeeId, worked_days: { not: null } },
+    select: { id: true, worked_days: true, daily_record: { select: { date: true } } },
+  });
+  if (pays.length === 0) return 0;
+  const links = new Map(
+    (
+      await prisma.payrollEntry.findMany({
+        where: { cash_advance_id: { in: pays.map((p) => p.id) } },
+        select: { cash_advance_id: true, period_id: true },
+      })
+    ).map((e) => [e.cash_advance_id!, e.period_id])
+  );
+  let days = 0;
+  for (const p of pays) {
+    const linked = links.get(p.id);
+    const d = p.daily_record.date;
+    const here = linked ? linked === period.id : d.getUTCFullYear() === period.year && d.getUTCMonth() + 1 === period.month;
+    if (here) days += Number(p.worked_days ?? 0);
+  }
+  return Math.round(days * 100) / 100;
+}
+
 export type DayPaySettle =
   | { state: "applied"; days: number; amount: number }
   | { state: "reverted" }
@@ -67,22 +137,17 @@ export async function settleDayPayLine(
   });
   if (!line) return { state: "skipped", reason: "no_line" };
 
-  const from = new Date(Date.UTC(year, month - 1, 1));
-  const to = new Date(Date.UTC(year, month, 1));
-  const pays = await prisma.cashAdvance.findMany({
-    where: {
-      payroll_employee_id: employeeId,
-      worked_days: { not: null },
-      daily_record: { date: { gte: from, lt: to } },
-    },
-    select: { worked_days: true },
-  });
-  const days = Math.round(pays.reduce((s, p) => s + Number(p.worked_days ?? 0), 0) * 100) / 100;
+  const days = await dayPayDaysForPeriod(prisma, employeeId, { id: period.id, year, month });
   const e = line.employee;
   const base = Number(e.base_salary);
 
   if (days > 0) {
-    const amount = dayPaidBase(base, days);
+    const computed = dayPaidBase(base, days);
+    // Satır zaten aynı güne göre yazılmış ve tutar sahibi tarafından yuvarlanmışsa
+    // (16.359,90 → 16.360,00) yuvarlama korunur; yoksa ödeme 10 kuruş fazla görünür.
+    const keepRounded =
+      !e.paid_by_day && line.worked_days != null && Math.abs(Number(line.worked_days) - days) < 0.005 && Math.abs(Number(line.base_salary) - computed) <= 1;
+    const amount = keepRounded ? Number(line.base_salary) : computed;
     await prisma.payrollLine.update({
       where: { id: line.id },
       data: {
@@ -99,11 +164,15 @@ export async function settleDayPayLine(
   const partial = e.paid_by_day
     ? null
     : workedDaysInPeriod(year, month, e.start_date ? isoDate(e.start_date) : null, e.end_date ? isoDate(e.end_date) : null);
+  const plain = e.paid_by_day ? 0 : partial != null ? dayPaidBase(base, partial) : base;
+  // Sahibinin yuvarladığı tutar (aynı gün, ≤ 1 ₺ fark) geri dönüşte de korunur.
+  const keep =
+    !e.paid_by_day && partial != null && line.worked_days != null && Math.abs(Number(line.worked_days) - partial) < 0.005 && Math.abs(Number(line.base_salary) - plain) <= 1;
   await prisma.payrollLine.update({
     where: { id: line.id },
     data: {
       worked_days: partial,
-      base_salary: e.paid_by_day ? 0 : partial != null ? dayPaidBase(base, partial) : base,
+      base_salary: keep ? Number(line.base_salary) : plain,
       note: mergeDayPayNote(line.note, null),
     },
   });

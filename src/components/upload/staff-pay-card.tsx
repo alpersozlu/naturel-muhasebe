@@ -12,6 +12,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { STAFF_PAY_POSITIONS, STARTER_DAY_RATE } from "@/lib/staff-pay";
 
 const NEW = "__new__";
+const MONTHS_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const fmt = (n: number) => n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const dmy = (s: string) => s.split("-").reverse().join(".");
@@ -94,6 +95,18 @@ export function StaffPayCard({ storeId, date }: { storeId: string; date: string 
   useEffect(() => {
     if (!amountTouched) setAmount(expected ?? undefined);
   }, [expected, amountTouched]);
+
+  // Maaşlar'da bekleyen gün ücreti: gün ve tutar dolu gelsin (mağaza değiştirebilir).
+  const due = chosen?.due ?? null;
+  useEffect(() => {
+    if (!due) {
+      setAmountTouched(false);
+      return;
+    }
+    setDays(String(due.days).replace(".", ","));
+    setAmount(due.amount);
+    setAmountTouched(true);
+  }, [due?.year, due?.month, due?.days, due?.amount, person]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const differs = expected != null && amount != null && Math.abs(amount - expected) > 1;
   const personOk = person === NEW ? newName.trim().length >= 3 && !!newStart : !!chosen;
@@ -193,6 +206,14 @@ export function StaffPayCard({ storeId, date }: { storeId: string; date: string 
                 </div>
               </div>
             </div>
+          ) : null}
+
+          {due ? (
+            <p className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs text-emerald-900">
+              Maaşlar'da bekleyen ödeme: <span className="font-medium">{MONTHS_TR[due.month - 1]} {due.year}</span> —{" "}
+              {String(due.days).replace(".", ",")} gün, <span className="font-medium tabular-nums">{fmt(due.amount)} ₺</span>. Ödeyince kaydedin;
+              o ayın maaşı ödendi olarak işlenir.
+            </p>
           ) : null}
 
           {person ? (
