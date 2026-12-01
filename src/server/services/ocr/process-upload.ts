@@ -1362,6 +1362,31 @@ async function runZReport(upload: Upload, buffer: Buffer, cachedRaw?: unknown): 
       await failAsDuplicate(upload, dup.upload_id, `Bu Z raporu (${parsed.report_no ? `Z-${parsed.report_no}, ` : ""}${fmtDateTr(parsed.report_date)}, net ${parsed.net_sales ?? "?"})`);
       return;
     }
+    // Aynı Z'nin ikinci fotoğrafı numarası / tutarı YANLIŞ okunursa parmak izi
+    // tutmaz (Mavi Güzelyurt 21.11.2026: Z-1173 167.424,00 ikinci çekimde
+    // "Z-1179 157.424,00" okundu, Z toplamı ikiye katlandı). KDV toplamı iki
+    // okumada da aynıydı: aynı mağaza + aynı gün + aynı KDV toplamı = aynı Z.
+    // Bir günde iki ayrı Z olabilir ama KDV toplamları kuruşu kuruşuna tutmaz.
+    if (parsed.report_date && parsed.vat_total != null && parsed.vat_total > 0) {
+      const sameVat = await prisma.zReport.findFirst({
+        where: {
+          daily_record: { store_id: scope.store_id },
+          report_date: new Date(`${parsed.report_date}T00:00:00.000Z`),
+          vat_total: parsed.vat_total,
+          NOT: { upload_id: upload.id },
+          upload: { status: { in: ["parsed", "confirmed"] } },
+        },
+        select: { upload_id: true, report_no: true },
+      });
+      if (sameVat) {
+        await failAsDuplicate(
+          upload,
+          sameVat.upload_id,
+          `Bu Z raporu (${fmtDateTr(parsed.report_date)}, KDV toplamı ${parsed.vat_total.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺ — aynı gün aynı KDV toplamıyla${sameVat.report_no ? ` Z-${sameVat.report_no}` : " bir Z"} zaten yüklü)`
+        );
+        return;
+      }
+    }
   }
 
   // Net sales: yoksa gross
