@@ -272,15 +272,17 @@ export async function computeDay(
   // ── Kurumsal & Yönetim Alışverişi ──
   // Fiziksel ödeme yok ama satış StoreSummary.sales_total'a işlenmiş.
   // Borç durumundan (is_paid) bağımsız: o gün kasaya fiziksel para girmediği
-  // için hepsi eklenir. Mavi kasada bu satışları NAKİT olarak girer (sahibi,
-  // 28.09.2026): özetin nakdi kurumsal tutar kadar yüksektir → nakit
-  // kaynağıdır. Derimod'da (hiç kaydı yok) ayrı bir kanal olarak GENEL
-  // TOPLAM'a eklenir.
+  // için hepsi eklenir. Kasada bu satışlar NAKİT olarak girilir: özetin
+  // nakdi kurumsal tutar kadar yüksektir → nakit kaynağıdır. Mavi için
+  // 28.09.2026'da, Derimod için 01.12.2026'da ("kurumsal alışverişler nakit
+  // olarak işlenir" — sahibi; Derimod'un kurumsal alışverişli 8 gününün
+  // hepsinde nakit farkı tam kurumsal tutar kadardı, örn. Lefkoşa 15.10:
+  // −36.490,45 ↔ kurumsal 36.500,00).
   const corporatePurchaseTotal = records
     .flatMap((r) => r.corporate_purchases)
     .reduce((s, c) => s + num(c.amount_try), 0);
   const isMavi = base.store.brand.name.toLowerCase().includes("mavi");
-  const corporateInCash = isMavi ? corporatePurchaseTotal : 0;
+  const corporateInCash = corporatePurchaseTotal;
 
   // Mavi from MAVI_WIRE_IN_KASA_FROM: IBAN payments are entered as Havale in
   // the kasa, so receipts always go against the Havale line (a receipt with
