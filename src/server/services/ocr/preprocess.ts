@@ -92,6 +92,27 @@ export type ReceiptCrop = { left: number; top: number; width: number; height: nu
  * into overlapping tiles, each ≤ CLAUDE_MAX_EDGE so nothing is downscaled.
  * The tiles are sent as several image blocks in one request, top to bottom.
  */
+/**
+ * The print-texture band, when it is clearly the strip and the colour crop
+ * clearly is not: the crop (or the whole frame) is wide and not tall, the
+ * band is at least 2.5× taller than wide, at most half as wide as the crop,
+ * and keeps most of the frame's text (≥ 70% of text columns, ≥ 90% of rows —
+ * a band around a logo keeps far less). Otherwise null: the crop stands.
+ */
+export async function stripBandOverWideCrop(
+  upright: Buffer,
+  W: number,
+  H: number,
+  crop: ReceiptCrop | null
+): Promise<ReceiptCrop | null> {
+  const base = crop ?? { left: 0, top: 0, width: W, height: H };
+  if (base.height / base.width >= TILE_RATIO || base.width <= W * 0.6) return null;
+  const band = await spanningByTexture(upright, W, H);
+  if (!band || band.height / band.width < 2.5 || band.width > base.width * 0.5) return null;
+  const share = await cropTextShare(upright, W, H, band);
+  return share.cols >= 0.7 && share.rows >= 0.9 ? band : null;
+}
+
 export type ReceiptKind =
   /** Till strip (POS day-end slip, Z report): upright means tall. */
   | "strip"
@@ -159,6 +180,19 @@ export async function preprocessReceipt(
       // logo (dense edges), which carried the total but not the date.
       crop = byText && ok && ok.cols >= 0.6 && ok.rows >= 0.6 ? byText : null;
     }
+  }
+  // The "paper" can be the COUNTER. Derimod Lefkoşa 27.11.2026: a long İş
+  // Bankası strip laid on a grey steel counter, photographed whole — the
+  // colour mask took the counter (3747×4660 of a 3840×5120 frame), the crop
+  // "kept all the text", the frame went out as ONE tile at 1930×2400 and
+  // the strip's digits were ~8 px: NET SATIŞ 203.900 was read 209.900 and
+  // every breakdown row was wrong. A till strip is tall; when the colour
+  // crop is not strip-shaped and fills most of the frame while the print
+  // itself forms a tall narrow band that holds the text, the band is the
+  // strip (see stripBandOverWideCrop).
+  if ((opts.kind ?? "strip") === "strip") {
+    const band = await stripBandOverWideCrop(upright, W, H, crop);
+    if (band) crop = band;
   }
   const cropBy: "model" | "heuristic" | "none" = crop ? "heuristic" : "none";
   let region = crop
@@ -330,7 +364,7 @@ export async function preprocessReceipt(
  *    slips (the Yapı Kredi summary block went missing).
  * Then pad 3%.
  */
-async function detectPaper(upright: Buffer, W: number, H: number): Promise<ReceiptCrop | null> {
+export async function detectPaper(upright: Buffer, W: number, H: number): Promise<ReceiptCrop | null> {
   const tw = 240;
   const th = Math.max(1, Math.round((H / W) * tw));
   const { data } = await sharp(upright)
@@ -551,7 +585,7 @@ async function textCoverage(
  * Rows are not grown here: a shadowed lower half of a strip measures as
  * dark as a desk, so the text-share guard in preprocessReceipt handles it.
  */
-async function growCropToText(upright: Buffer, W: number, H: number, crop: ReceiptCrop): Promise<ReceiptCrop> {
+export async function growCropToText(upright: Buffer, W: number, H: number, crop: ReceiptCrop): Promise<ReceiptCrop> {
   const { tw, th, edge } = await textCoverage(upright, W, H);
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
   const x0 = clamp(Math.floor((crop.left / W) * tw), 0, tw - 1);

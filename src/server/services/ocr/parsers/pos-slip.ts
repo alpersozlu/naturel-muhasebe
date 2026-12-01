@@ -120,10 +120,26 @@ export async function parsePosSlip(opts: {
   // Vote on each bank's total: the printed totals the model saw plus the
   // sum of the card/type breakdown. See reconcileSectionTotal.
   const notes: string[] = [];
+  // Banks whose total rests on ONE read that the slip's own lines contradict
+  // and a second, enlarged look could not settle — shown to the store.
+  const unverified: string[] = [];
   for (const sec of out.sections) {
     let r = reconcileSectionTotal(sec);
     if (r === TIE && tiles.length > 0) {
       r = await settleTieByZoom(client, tiles, sec);
+    } else if (r == null && tiles.length > 0 && totalContradicted(sec)) {
+      // Derimod Lefkoşa 27.11.2026: NET SATIŞ 203.900 read as 209.900 while
+      // the breakdown rows added up to something else entirely — nothing
+      // agreed, and the single read was accepted in silence. A total no
+      // second source backs gets the enlarged second look too.
+      r = await settleTieByZoom(client, tiles, sec);
+      // Settled = the enlarged look backed a value with two reads; anything
+      // else leaves the total on a single read the lines contradict.
+      const settled = typeof r === "string" && /aynı|doğruladı/.test(r);
+      if (!settled) {
+        const bd = breakdownSalesSum(sec);
+        unverified.push(`${sec.bank_name || "Banka"}: toplam ${sec.net_amount}, döküm satırları ${Math.round(bd * 100) / 100}`);
+      }
     }
     if (r && r !== TIE) notes.push(`${sec.bank_name}: ${r}`);
   }
@@ -188,6 +204,7 @@ export async function parsePosSlip(opts: {
     net_amount: first?.net_amount ?? null,
     ...(notes.length ? { total_reconciliation: notes } : {}),
     ...(summaryOnly.length ? { summary_only_banks: summaryOnly } : {}),
+    ...(unverified.length ? { unverified_totals: unverified } : {}),
   };
   const parsed = posSlipOcrSchema.parse({
     ...raw,
@@ -305,7 +322,14 @@ async function settleTieByZoom(
     const forBd = supports(bdSum);
     let winner: number;
     let why: string;
-    if (forBd > forPrinted) {
+    // The enlarged look agrees WITH ITSELF (its printed total = the sum of
+    // its own breakdown rows): two independent reads at 2×, whatever the
+    // first pass said.
+    const selfConsistent = newBd > 0 ? newPrinted.find((c) => near(c, newBd)) : undefined;
+    if (selfConsistent != null) {
+      winner = selfConsistent;
+      why = `ikinci bakışta basılı toplam ile kırılım toplamı aynı (${selfConsistent})`;
+    } else if (forBd > forPrinted) {
       winner = bdSum;
       why = `ikinci bakış kırılımı doğruladı (basılı ${newPrinted.join("/")}, kırılım ${newBd})`;
     } else if (forPrinted > forBd) {
@@ -326,6 +350,46 @@ async function settleTieByZoom(
     console.warn("[OCR] POS second look failed", e);
     return null;
   }
+}
+
+type SecEvidence = {
+  net_amount: number | null;
+  breakdown?: Array<{ label: string; count: number | null; amount: number | null }>;
+  total_candidates?: number[];
+  transaction_amounts?: number[];
+};
+
+/** "İPTAL" / "IPTAL" / "iptal" → "iptal": JS'in /i bayrağı Türkçe İ ve ı'yı eşlemez. */
+const foldTr = (l: string | null | undefined) => (l ?? "").replace(/[İIı]/g, "i").toLowerCase();
+const isTotalRow = (l: string | null | undefined) => /toplam|genel|\bnet\b/.test(foldTr(l));
+const isRefundRow = (l: string | null | undefined) => /iade|iptal|ipt\b|\bip\b/.test(foldTr(l));
+
+/** Sum of the breakdown's sales rows (no refund / cancel rows, no total rows). */
+function breakdownSalesSum(sec: SecEvidence): number {
+  return (sec.breakdown ?? [])
+    .filter((r) => r.amount != null && !isTotalRow(r.label) && !isRefundRow(r.label))
+    .reduce((a, r) => a + (r.amount ?? 0), 0);
+}
+
+/**
+ * The net stands on one kind of evidence and the slip's own lines say
+ * otherwise: a breakdown with at least two non-zero sales rows whose sum is
+ * not the net (with or without the refund rows), no transaction list that adds
+ * up to the net. (A breakdown that is exactly twice the net repeats its own
+ * subtotal rows — not a contradiction.)
+ */
+export function totalContradicted(sec: SecEvidence): boolean {
+  if (sec.net_amount == null || sec.net_amount <= 0) return false;
+  const rows = (sec.breakdown ?? []).filter((r) => r.amount != null && !isTotalRow(r.label));
+  const refunds = rows.filter((r) => isRefundRow(r.label)).reduce((a, r) => a + Math.abs(r.amount ?? 0), 0);
+  const sales = rows.filter((r) => !isRefundRow(r.label) && (r.amount ?? 0) > 0);
+  if (sales.length < 2) return false;
+  const bd = sales.reduce((a, r) => a + (r.amount ?? 0), 0);
+  // Net = satışlar, ya da satışlar − iade/iptal.
+  if (near(bd, sec.net_amount) || near(bd - refunds, sec.net_amount) || near(bd, sec.net_amount * 2)) return false;
+  const tx = (sec.transaction_amounts ?? []).filter((a) => a > 0);
+  if (tx.length >= 3 && near(tx.reduce((a, b) => a + b, 0), sec.net_amount)) return false;
+  return true;
 }
 
 /** Same number of digits (in kuruş) and exactly one position differs. */

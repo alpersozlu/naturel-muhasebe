@@ -1132,6 +1132,17 @@ function UploadRowItem({
         </div>
       ) : null}
 
+      {/* POS toplamı doğrulanamadı: toplam tek okumaya dayanıyor, fişin kendi
+          döküm satırları başka tutar veriyor (Derimod Lefkoşa 27.11.2026:
+          203.900 → 209.900 okundu). Mağaza fişe bakıp karşılaştırsın. */}
+      {upload.status !== "failed" && readUnverifiedTotals(upload.raw_ocr_json).length > 0 ? (
+        <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 leading-relaxed">
+          <span className="font-medium">Toplam doğrulanamadı — fişteki NET tutarla karşılaştırın.</span>{" "}
+          {readUnverifiedTotals(upload.raw_ocr_json).join(" · ")}. Tutar yanlışsa fişi yakından, yalnız fiş görünecek
+          şekilde (uzun fişi iki parça halinde) yeniden çekip yükleyin.
+        </div>
+      ) : null}
+
       {/* Yırtık POS slibi (Optimum + Yapı Kredi): parçanın sonundaki özet
           raporu öbür bankanın toplamını da yazar — o banka kendi parçasından
           yüklenir; ya da parçanın taşıdığı bölüm bu güne zaten kayıtlıydı.
@@ -1168,6 +1179,13 @@ function readCheckNotes(raw: unknown): string | null {
 function readSummaryOnlyBanks(raw: unknown): string[] {
   if (!raw || typeof raw !== "object") return [];
   const v = (raw as { summary_only_banks?: unknown }).summary_only_banks;
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
+
+/** Banks whose POS total could not be backed by a second source on the slip. */
+function readUnverifiedTotals(raw: unknown): string[] {
+  if (!raw || typeof raw !== "object") return [];
+  const v = (raw as { unverified_totals?: unknown }).unverified_totals;
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
