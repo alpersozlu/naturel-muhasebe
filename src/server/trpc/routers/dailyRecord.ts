@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import {
   assertPriorDaysLocked,
   closeDayNoSales,
+  getOrCreateDailyRecord,
   loadNoSalesFacts,
   noSalesBlocker,
 } from "@/server/services/daily-record";
@@ -1099,5 +1100,44 @@ export const dailyRecordRouter = router({
         });
       }
       return ctx.prisma.dailyRecord.update({ where: { id: input.id }, data: open });
+    }),
+
+  /**
+   * YÖNETİCİ: belgesiz kilit (sahibi, 01.12.2026 — Derimod Mağusa 24–26.11
+   * "kilitle ki diğer günleri girebilsinler"). Mağaza özeti / belge olmadan
+   * günü kapatır; gün yoksa açılır. Mutabakat yapılmaz, neden zorunlu ve
+   * günün mutabakat notuna yazılır. Kilidi açmak için olağan "unlock".
+   */
+  lockWithoutDocuments: dailyAdmin
+    .input(
+      z.object({
+        store_id: z.string().uuid(),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        note: z.string().trim().min(5, "Nedenini yazın").max(500),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (!isAdmin(ctx.user)) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Sadece yönetici belgesiz kilitleyebilir" });
+      }
+      const dr = await getOrCreateDailyRecord(ctx.prisma, input.store_id, input.date);
+      if (dr.status === "locked") return dr;
+      if (dr.merge_group_id) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Gün bir birleşmenin içinde — birleşmeyle birlikte kilitlenir." });
+      }
+      const now = new Date();
+      const by = ctx.user.full_name ?? ctx.user.email;
+      return ctx.prisma.dailyRecord.update({
+        where: { id: dr.id },
+        data: {
+          status: "locked",
+          approved_by: ctx.user.id,
+          approved_at: now,
+          locked_at: now,
+          reconciliation_notes: [dr.reconciliation_notes, `Yönetici kilidi — belgesiz (${by}): ${input.note}`].filter(Boolean).join("\n"),
+          reconciliation_notes_at: now,
+          reconciliation_notes_by: ctx.user.id,
+        },
+      });
     }),
 });
