@@ -76,6 +76,16 @@ export type KolayikMonth = {
      * o kişide bu sayı baz maaşın gün sayısıdır (Alp, 03.11.2026).
      */
     full_day_records?: number;
+    /**
+     * Günle ödenen (sahibi, 01.12.2026 — Neçirvan): 8 saat = 1 gün; 8 saatin altındaki
+     * kayıtlar birleşir (1 s + 7 s = 1 gün); 8 saatin ÜSTÜ ek mesaidir, Ödeme 2'de
+     * saat × (baz ÷ 208). day_units = Σ min(saat, 8) ÷ 8 · day_extra_hours = Σ max(saat − 8, 0).
+     * `_all` onay bekleyenleri de sayar.
+     */
+    day_units?: number;
+    day_extra_hours?: number;
+    day_units_all?: number;
+    day_extra_hours_all?: number;
     /** Personel kartında "günle ödenir": kayıtlar mesai değil çalışılan gündür, hiçbiri ödenmez */
     paid_by_day?: boolean;
     /** Hafta içi 8+ saatlik, tatil notu olmayan kayıt var — elle bakılmalı */
@@ -293,6 +303,16 @@ export async function kolayikMonth(prisma: PrismaClient, year: number, month: nu
       const split = dayPaid ? { ...split0, paid_minutes: 0, credit_day: false } : weekdayFull ? { ...split0, paid_minutes: 0 } : split0;
       if (weekdayFull && t.status === "approved") row.weekday_full_records = (row.weekday_full_records ?? 0) + 1;
       if (minutes >= 480 && t.status === "approved") row.full_day_records = (row.full_day_records ?? 0) + 1;
+      if (dayPaid && (t.status === "approved" || t.status === "waiting")) {
+        const unit = Math.min(minutes, 480) / 480;
+        const extra = Math.max(minutes - 480, 0) / 60;
+        row.day_units_all = r2((row.day_units_all ?? 0) + unit);
+        row.day_extra_hours_all = r2((row.day_extra_hours_all ?? 0) + extra);
+        if (t.status === "approved") {
+          row.day_units = r2((row.day_units ?? 0) + unit);
+          row.day_extra_hours = r2((row.day_extra_hours ?? 0) + extra);
+        }
+      }
       if (noRestDayPay && split.rest_day && t.status === "approved" && minutes > (split.credit_day ? 480 : 0)) row.rest_day_unpaid_hours = r2((row.rest_day_unpaid_hours ?? 0) + (minutes - (split.credit_day ? 480 : 0)) / 60);
       const paid = r2(split.paid_minutes / 60);
       if (t.status === "approved") {

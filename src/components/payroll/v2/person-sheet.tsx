@@ -468,7 +468,7 @@ function EditForm({
 
   return (
     <div className="divide-y">
-      <Group title={line.paid_by_day ? "Çalıştığı gün" : "Mesai"} amount={line.paid_by_day ? c.day_pay_amount : c.overtime_amount - c.day_pay_amount}>
+      <Group title={line.paid_by_day ? "Çalıştığı gün ve mesai" : "Mesai"} amount={line.paid_by_day ? c.overtime_amount : c.overtime_amount - c.day_pay_amount}>
         <div className="flex items-center gap-3 text-sm">
           {line.paid_by_day ? (
             <Input type="number" inputMode="decimal" min={0} max={31} step="1" value={draft.worked_days} onChange={(e) => set("worked_days", e.target.value)} className="h-10 w-28 text-right" placeholder="0" disabled={closed} aria-label="Çalıştığı gün" />
@@ -477,6 +477,12 @@ function EditForm({
           )}
           <span className="text-muted-foreground">{line.paid_by_day ? `gün × ${money(dayRate(line.card_base_salary))}` : `saat × ${money(c.hourly_rate)}`}</span>
         </div>
+        {line.paid_by_day ? (
+          <div className="mt-2 flex items-center gap-3 text-sm">
+            <Input type="number" inputMode="decimal" min={0} step="0.5" value={draft.overtime_hours} onChange={(e) => set("overtime_hours", e.target.value)} className="h-10 w-28 text-right" placeholder="0" disabled={closed} aria-label="8 saat üstü mesai saati" />
+            <span className="text-muted-foreground">saat × {money(c.hourly_rate)} — günde 8 saatin üstü</span>
+          </div>
+        ) : null}
         <KolayikHint ot={overtime} line={line} hours={hours} days={draft.worked_days} closed={closed} onHours={(h, note) => setDraft((d) => ({ ...d, overtime_hours: h, overtime_note: note }))} onDays={(v) => set("worked_days", v)} />
       </Group>
 
@@ -662,13 +668,31 @@ function KolayikHint({
 }) {
   if (!ot) return null;
   if (line.paid_by_day) {
-    const k = ot.full_day_records ?? null;
+    // 8 saat = 1 gün; kısa kayıtlar birleşir; 8 saatin üstü ek mesai (01.12.2026).
+    const k = ot.day_units ?? ot.full_day_records ?? null;
     if (k == null) return null;
-    const same = days.trim() !== "" && Math.abs(numOf(days) - k) < 0.001;
+    const extra = ot.day_extra_hours ?? 0;
+    const kAll = ot.day_units_all ?? k;
+    const extraAll = ot.day_extra_hours_all ?? extra;
+    const waiting = Math.abs(kAll - k) > 0.001 || Math.abs(extraAll - extra) > 0.001;
+    const same = days.trim() !== "" && Math.abs(numOf(days) - k) < 0.001 && Math.abs(hours - extra) < 0.001;
+    const label = (d: number, h: number) => `${hoursTr(d)} gün${h > 0 ? ` + ${hoursTr(h)} s mesai` : ""}`;
     return (
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        Kolay İK: <b className="font-medium text-foreground">{k} gün</b>
-        {same ? "· bordroda aynı" : !closed ? <ApplyButton onClick={() => onDays(String(k))} /> : null}
+      <div className="mt-3 text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2">
+          Kolay İK onaylı: <b className="font-medium text-foreground">{label(k, extra)}</b>
+          {same ? (
+            "· bordroda aynı"
+          ) : !closed ? (
+            <ApplyButton
+              onClick={() => {
+                onDays(String(k));
+                onHours(String(extra), "Kolay İK: günde 8 saatin üstü");
+              }}
+            />
+          ) : null}
+        </div>
+        {waiting ? <div className="mt-0.5">Onay bekleyenlerle {label(kAll, extraAll)} olur.</div> : null}
       </div>
     );
   }

@@ -46,6 +46,7 @@ export function toLineInput(l: LineWithRels): LineInput {
     commission_profile: l.commission_profile,
     overtime_hours: n0(l.overtime_hours),
     day_pay: l.employee.paid_by_day && l.worked_days != null ? dayPaidBase(n0(l.employee.base_salary), n0(l.worked_days)) : 0,
+    ...(l.employee.paid_by_day ? { overtime_base: n0(l.employee.base_salary) } : {}),
     own_revenue_nd: num(l.own_revenue_nd),
     own_revenue_denim: num(l.own_revenue_denim),
     own_revenue: num(l.own_revenue),

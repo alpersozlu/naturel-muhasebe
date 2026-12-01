@@ -57,6 +57,12 @@ export type LineInput = {
    * mesai gibi Ödeme 2'de (primler kısmında) ödenir — Alp, 03.11.2026 (Neçirvan).
    */
   day_pay?: number;
+  /**
+   * Mesai saat ücretinin bazı — günle ödenende satır bazı 0 olduğu için kart bazı
+   * (brüt asgari) verilir: 8 saatin üstü saat × (kart bazı ÷ 208) ödenir
+   * (sahibi, 01.12.2026 — Neçirvan). Boşsa satır bazı.
+   */
+  overtime_base?: number;
   own_revenue_nd: number | null;
   own_revenue_denim: number | null;
   own_revenue: number | null;
@@ -327,7 +333,7 @@ function finish(c: CommissionCalc, line: LineInput): CommissionCalc {
 }
 
 export function computeLine(line: LineInput, store: StoreMonthInput, entries: EntryLike[]): LineCalc {
-  const hourly = line.base_salary / OVERTIME_DIVISOR;
+  const hourly = (line.overtime_base ?? line.base_salary) / OVERTIME_DIVISOR;
   const dayPay = line.day_pay || 0;
   const overtime = hourly * (line.overtime_hours || 0) + dayPay;
   const commission = computeCommission(line, store);
