@@ -99,6 +99,20 @@ function bankName(e: { bank_account_name: string | null; full_name: string }): s
   return (e.bank_account_name?.trim() || e.full_name).toLocaleUpperCase("tr");
 }
 
+/**
+ * KURAL (sahibi, 01.12.2026): "brüt ödenen varsa her zaman nakittir" — brüt
+ * çalışan (çalışma izni çıkmamış) bankadan ödenmez. Melisa Ülgen brütken
+ * Ziraat'e alınmıştı, geri nakde çevrildi.
+ */
+function assertGrossPaidInCash(isGross: boolean, payMethod: string): void {
+  if (isGross && payMethod !== "cash") {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Brüt ödenen personel her zaman nakit ödenir. Önce maaşı net'e çevirin (brüt işaretini kaldırın), sonra bankayı seçin.",
+    });
+  }
+}
+
 export const payrollRouter = router({
   /** Mağaza listesi (personel formu için) — marka adıyla. */
   stores: adminProcedure.query(async ({ ctx }) => {
@@ -520,6 +534,7 @@ export const payrollRouter = router({
      */
     createStarter: employeeAudited.input(starterCreateSchema).mutation(async ({ ctx, input }) => {
       const { period_id, worked_days, start_date, ...rest } = input;
+      assertGrossPaidInCash(rest.is_gross_minimum, rest.pay_method);
       const period = await ctx.prisma.payrollPeriod.findUniqueOrThrow({ where: { id: period_id } });
       if (period.status === "closed") throw new TRPCError({ code: "BAD_REQUEST", message: "Kapalı ay — önce dönemi yeniden aç." });
       const created = await ctx.prisma.payrollEmployee.create({
@@ -544,6 +559,7 @@ export const payrollRouter = router({
 
     create: employeeAudited.input(employeeCreateSchema).mutation(async ({ ctx, input }) => {
       const { start_date, ...rest } = input;
+      assertGrossPaidInCash(rest.is_gross_minimum, rest.pay_method);
       const created = await ctx.prisma.payrollEmployee.create({
         data: { ...rest, start_date: start_date ? dateOnly(start_date) : null },
       });
@@ -555,6 +571,10 @@ export const payrollRouter = router({
 
     update: employeeAudited.input(employeeUpdateSchema).mutation(async ({ ctx, input }) => {
       const { id, start_date, ...rest } = input;
+      if (rest.is_gross_minimum !== undefined || rest.pay_method !== undefined) {
+        const cur = await ctx.prisma.payrollEmployee.findUniqueOrThrow({ where: { id }, select: { is_gross_minimum: true, pay_method: true } });
+        assertGrossPaidInCash(rest.is_gross_minimum ?? cur.is_gross_minimum, rest.pay_method ?? cur.pay_method);
+      }
       const data: Prisma.PayrollEmployeeUpdateInput = { ...rest };
       if (start_date !== undefined) data.start_date = start_date ? dateOnly(start_date) : null;
       return ctx.prisma.payrollEmployee.update({ where: { id }, data });
