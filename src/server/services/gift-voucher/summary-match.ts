@@ -20,7 +20,10 @@ import type { PrismaClient } from "@prisma/client";
  * Önceden hepsi birlikte toplanıyordu ve her eski çek "fazla okutulmuş" alarmı
  * veriyordu (Mağusa 17.11 ve 27.11, Girne 24.11, Lefkoşa 16–19.11).
  *
- * Sonuç uyarıdır, kilit engeli değil.
+ * KİLİT ENGELİ (sahibi, 02.12.2026 — "Evet, engelle"): özette görünen barkodlu
+ * çek okutulmadan MAĞAZA günü kilitleyemez (`giftVoucherLockBlocker`). Yönetici
+ * kilitleyebilir. Yalnız "okutulmamış" (missing) engeldir; fazla okutma, eski
+ * özet ve istisna günleri engel değildir.
  */
 
 /**
@@ -172,6 +175,22 @@ export async function giftVoucherSummaryMatch(
   if (giftVoucherCheckWaived(storeId, from, to)) return { ...base, summary_total: null, diff: 0, state: "waived" };
   if (!summary) return { ...base, summary_total: null, diff: 0, state: "no_summary" };
   return { ...base, ...decide(readUsed(summary.parsed), scanned_total) };
+}
+
+const tl = (n: number) => n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dmy = (isoDate: string) => isoDate.split("-").reverse().join(".");
+
+/**
+ * Mağazanın günü kilitlemesine engel olan durum: özetteki barkodlu çekin bir
+ * kısmı okutulmamış. Engel yoksa null. Mesaj mağazaya ne yapacağını söyler.
+ */
+export function giftVoucherLockBlocker(m: GiftVoucherMatch): string | null {
+  if (m.state !== "missing") return null;
+  const range = m.merged ? ` (${dmy(m.from)} – ${dmy(m.to)})` : "";
+  return (
+    `Mağaza özetinde ${tl(m.summary_total ?? 0)} ₺ hediye çeki var${range}, okutulan barkodlu çek ${tl(m.scanned_total)} ₺ — ` +
+    `${tl(m.diff)} ₺ okutulmamış. Çekleri Mavi Hediye Çeki kartından okutun, sonra günü kilitleyin.`
+  );
 }
 
 // ── Günler arası denetim listesi ────────────────────────────────────────────

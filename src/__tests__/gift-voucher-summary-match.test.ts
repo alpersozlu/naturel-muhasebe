@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { giftVoucherCheckWaived, giftVoucherSummaryMatch } from "@/server/services/gift-voucher/summary-match";
+import { giftVoucherCheckWaived, giftVoucherLockBlocker, giftVoucherSummaryMatch } from "@/server/services/gift-voucher/summary-match";
 
 const LEFKOSA = "58d1f3b2-e057-4b3e-9a06-0de8474b20b0";
 const OTHER = "11111111-1111-4111-8111-111111111111";
@@ -51,5 +51,22 @@ describe("hediye çeki ↔ mağaza özeti (sahibi, 02.12.2026)", () => {
     // birleşik özet aralığı istisna gününe değiyorsa karşılaştırılmaz
     expect(giftVoucherCheckWaived(LEFKOSA, "2026-11-29", "2026-11-30")).toBe(true);
     expect((await giftVoucherSummaryMatch(fakePrisma({ used: 4750, barcoded: 0, manual: 0 }), LEFKOSA, "2026-11-30")).state).toBe("missing");
+  });
+
+  it("kilit engeli: yalnız okutulmamış barkodlu çek engeller", async () => {
+    const missing = await giftVoucherSummaryMatch(fakePrisma({ used: 4750, barcoded: 1000, manual: 500 }), OTHER, "2026-11-28");
+    expect(giftVoucherLockBlocker(missing)).toBe(
+      "Mağaza özetinde 4.750,00 ₺ hediye çeki var, okutulan barkodlu çek 1.000,00 ₺ — 3.750,00 ₺ okutulmamış. Çekleri Mavi Hediye Çeki kartından okutun, sonra günü kilitleyin."
+    );
+    // tutuyor / satır yok / fazla okutma / özet yok / istisna günü → engel değil
+    const free = [
+      await giftVoucherSummaryMatch(fakePrisma({ used: 1500, barcoded: 1500, manual: 750 }), OTHER, "2026-11-27"),
+      await giftVoucherSummaryMatch(fakePrisma({ used: 0, barcoded: 0, manual: 750 }), OTHER, "2026-11-24"),
+      await giftVoucherSummaryMatch(fakePrisma({ used: 4500, barcoded: 5000, manual: 0 }), OTHER, "2026-11-24"),
+      await giftVoucherSummaryMatch(fakePrisma({ used: null, barcoded: 0, manual: 0 }), OTHER, "2026-11-24"),
+      await giftVoucherSummaryMatch(fakePrisma({ used: 4750, barcoded: 0, manual: 0 }), LEFKOSA, "2026-11-28"),
+    ];
+    expect(free.map((m) => m.state)).toEqual(["match", "no_row", "extra", "no_summary", "waived"]);
+    expect(free.map(giftVoucherLockBlocker)).toEqual([null, null, null, null, null]);
   });
 });

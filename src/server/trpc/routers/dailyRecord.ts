@@ -11,6 +11,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { FX_META, buildFxLines, cashBreakdownText, cashTotalTry, parseFxLines } from "@/lib/fx-cash";
 import { fxRatesForDay } from "@/server/services/fx-rates";
+import { giftVoucherLockBlocker, giftVoucherSummaryMatch } from "@/server/services/gift-voucher/summary-match";
 import { router, protectedProcedure } from "../trpc";
 import {
   dailyRecordIdSchema,
@@ -224,8 +225,19 @@ export const dailyRecordRouter = router({
         }
       }
 
-      // ── 3. Aşama: SAP Bayi Raporu kontrolü (Mavi mağazalar için zorunlu) ──
       const brandLower = dr.store.brand.name.toLocaleLowerCase("tr");
+
+      // Derimod: özette görünen barkodlu hediye çeki okutulmadan mağaza günü
+      // kapatamaz (sahibi, 02.12.2026). Eski barkodsuz çek özete yansımaz, sayılmaz.
+      // Marka adı "DERIMOD": Türkçe küçültmede "derımod" olur — yerelden bağımsız eşleştir.
+      if (!isAdmin(ctx.user) && /derimod/i.test(dr.store.brand.name)) {
+        const blocker = giftVoucherLockBlocker(
+          await giftVoucherSummaryMatch(ctx.prisma, dr.store_id, dr.date.toISOString().slice(0, 10))
+        );
+        if (blocker) throw new TRPCError({ code: "BAD_REQUEST", message: blocker });
+      }
+
+      // ── 3. Aşama: SAP Bayi Raporu kontrolü (Mavi mağazalar için zorunlu) ──
       const isMaviBrand = brandLower.includes("mavi");
       if (isMaviBrand) {
         if (!dr.dealer_daily_report) {

@@ -13,7 +13,7 @@ type Match = inferRouterOutputs<AppRouter>["giftVoucher"]["dayTotal"]["match"];
  * MAĞAZA ÖZETİ MUTABAKATI (sahibi, 17.11.2026): Nebim özeti o gün kasadan
  * geçen hediye çekini yazar ve bunu YALNIZ barkodlu çekler için yapabilir.
  * İki rakam birebir tutuyorsa o günün barkodlu çeklerinin hepsi okutulmuş
- * demektir. Uyarıdır — günü kilitlemeyi engellemez.
+ * demektir. Okutulmamış barkodlu çek varken mağaza günü kilitleyemez (02.12.2026).
  */
 function SummaryMatch({ m }: { m: Match }) {
   const range = m.merged ? ` (${dmy(m.from)} – ${dmy(m.to)})` : "";
@@ -27,10 +27,10 @@ function SummaryMatch({ m }: { m: Match }) {
         }
       : m.state === "missing"
         ? {
-            tone: "border-amber-200 bg-amber-50 text-amber-900",
+            tone: "border-rose-200 bg-rose-50 text-rose-900",
             Icon: AlertTriangle,
-            dot: "text-amber-600",
-            text: `Özette ${money(m.summary_total ?? 0)} ₺ hediye çeki var${range}, barkodlu okutulan ${money(m.scanned_total)} ₺ — ${money(m.diff)} ₺ okutulmamış.`,
+            dot: "text-rose-600",
+            text: `Özette ${money(m.summary_total ?? 0)} ₺ hediye çeki var${range}, barkodlu okutulan ${money(m.scanned_total)} ₺ — ${money(m.diff)} ₺ okutulmamış. Çekler okutulmadan gün kilitlenemez.`,
           }
         : m.state === "extra"
           ? {
