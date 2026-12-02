@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { giftVoucherCheckWaived, giftVoucherSummaryMatch } from "@/server/services/gift-voucher/summary-match";
+
+const LEFKOSA = "58d1f3b2-e057-4b3e-9a06-0de8474b20b0";
+const OTHER = "11111111-1111-4111-8111-111111111111";
+
+/** Yalnız bu servisin kullandığı iki sorguyu taklit eden istemci. */
+function fakePrisma(opts: { used: number | null; barcoded: number; manual: number }) {
+  return {
+    storeSummary: {
+      findFirst: async () =>
+        opts.used === null ? null : { upload: { parsed_data_json: { gift_voucher_used: opts.used } }, period_start: null, period_end: null },
+    },
+    giftVoucherClaim: {
+      groupBy: async () =>
+        [
+          { is_manual: false, _sum: { amount: { toNumber: () => opts.barcoded } }, _count: opts.barcoded > 0 ? 1 : 0 },
+          { is_manual: true, _sum: { amount: { toNumber: () => opts.manual } }, _count: opts.manual > 0 ? 1 : 0 },
+        ].filter((g) => g._count > 0),
+    },
+  } as never;
+}
+
+describe("hediye çeki ↔ mağaza özeti (sahibi, 02.12.2026)", () => {
+  it("barkodsuz eski çek karşılaştırmaya girmez: özet 1.500 + barkodlu 1.500 + eski 750 → tutuyor", async () => {
+    const m = await giftVoucherSummaryMatch(fakePrisma({ used: 1500, barcoded: 1500, manual: 750 }), OTHER, "2026-11-27");
+    expect(m.state).toBe("match");
+    expect(m.scanned_total).toBe(1500);
+    expect(m.manual_total).toBe(750);
+    expect(m.diff).toBe(0);
+  });
+
+  it("özette satır yok + yalnız eski çek → uyuşmazlık değil", async () => {
+    const m = await giftVoucherSummaryMatch(fakePrisma({ used: 0, barcoded: 0, manual: 750 }), OTHER, "2026-11-24");
+    expect(m.state).toBe("no_row");
+  });
+
+  it("barkodlu çek eksikse hâlâ uyarır", async () => {
+    const m = await giftVoucherSummaryMatch(fakePrisma({ used: 4750, barcoded: 1000, manual: 0 }), OTHER, "2026-11-28");
+    expect(m.state).toBe("missing");
+    expect(m.diff).toBe(3750);
+  });
+
+  it("Derimod Lefkoşa 27–29.11.2026: kontrol yok; 26.11 ve 30.11 ile başka mağaza kontrol edilir", async () => {
+    for (const d of ["2026-11-27", "2026-11-28", "2026-11-29"]) {
+      expect((await giftVoucherSummaryMatch(fakePrisma({ used: 4750, barcoded: 0, manual: 0 }), LEFKOSA, d)).state).toBe("waived");
+    }
+    expect(giftVoucherCheckWaived(LEFKOSA, "2026-11-26", "2026-11-26")).toBe(false);
+    expect(giftVoucherCheckWaived(LEFKOSA, "2026-11-30", "2026-11-30")).toBe(false);
+    expect(giftVoucherCheckWaived(OTHER, "2026-11-28", "2026-11-28")).toBe(false);
+    // birleşik özet aralığı istisna gününe değiyorsa karşılaştırılmaz
+    expect(giftVoucherCheckWaived(LEFKOSA, "2026-11-29", "2026-11-30")).toBe(true);
+    expect((await giftVoucherSummaryMatch(fakePrisma({ used: 4750, barcoded: 0, manual: 0 }), LEFKOSA, "2026-11-30")).state).toBe("missing");
+  });
+});

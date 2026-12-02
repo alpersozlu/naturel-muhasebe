@@ -53,7 +53,7 @@ export function GiftVoucherSummaryAudit() {
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold">Mağaza özeti mutabakatı</div>
             <div className="mt-0.5 text-xs text-muted-foreground">
-              Nebim özetindeki Hediye Çeki ile okutulan çekler karşılaştırılır. Tutan günler listelenmez.
+              Nebim özetindeki Hediye Çeki ile okutulan barkodlu çekler karşılaştırılır; barkodsuz eski çek özete yansımadığı için sayılmaz. Tutan günler listelenmez.
             </div>
           </div>
           <div className="flex items-center gap-1">

@@ -30,14 +30,14 @@ function SummaryMatch({ m }: { m: Match }) {
             tone: "border-amber-200 bg-amber-50 text-amber-900",
             Icon: AlertTriangle,
             dot: "text-amber-600",
-            text: `Özette ${money(m.summary_total ?? 0)} ₺ hediye çeki var${range}, okutulan ${money(m.scanned_total)} ₺ — ${money(m.diff)} ₺ okutulmamış.`,
+            text: `Özette ${money(m.summary_total ?? 0)} ₺ hediye çeki var${range}, barkodlu okutulan ${money(m.scanned_total)} ₺ — ${money(m.diff)} ₺ okutulmamış.`,
           }
         : m.state === "extra"
           ? {
               tone: "border-amber-200 bg-amber-50 text-amber-900",
               Icon: AlertTriangle,
               dot: "text-amber-600",
-              text: `Okutulan ${money(m.scanned_total)} ₺, özette ${money(m.summary_total ?? 0)} ₺${range} — ${money(Math.abs(m.diff))} ₺ fazla. Başka güne ya da mağazaya ait olabilir.`,
+              text: `Barkodlu okutulan ${money(m.scanned_total)} ₺, özette ${money(m.summary_total ?? 0)} ₺${range} — ${money(Math.abs(m.diff))} ₺ fazla. Başka güne ya da mağazaya ait olabilir.`,
             }
           : m.state === "no_row"
             ? {
@@ -46,6 +46,13 @@ function SummaryMatch({ m }: { m: Match }) {
                 dot: "text-muted-foreground",
                 text: `Mağaza özetinde Hediye Çeki satırı yok${range} — o gün çek kullanılmamış.`,
               }
+            : m.state === "waived"
+              ? {
+                  tone: "border-border bg-muted/40 text-muted-foreground",
+                  Icon: Info,
+                  dot: "text-muted-foreground",
+                  text: `Bu gün için hediye çeki karşılaştırması yapılmıyor (yönetici kararı)${range}. Günü çek okutmadan kilitleyebilirsin.`,
+                }
             : m.state === "no_summary"
               ? {
                   tone: "border-border bg-muted/40 text-muted-foreground",
@@ -60,10 +67,19 @@ function SummaryMatch({ m }: { m: Match }) {
                   text: "Bu günün özeti karşılaştırma eklenmeden önce okunmuş; özeti yeniden analiz edersen karşılaştırılır.",
                 };
 
+  // Barkodsuz eski çek özete yansımaz (sahibi, 02.12.2026) — karşılaştırmaya girmez, ayrı söylenir.
+  const manual =
+    m.manual_count > 0 && m.state !== "waived"
+      ? ` Ayrıca ${m.manual_count} barkodsuz eski çek (${money(m.manual_total)} ₺) var; özete yansımaz, yalnız Mavi fişi, kademe ve süre kontrolünden geçer.`
+      : "";
+
   return (
     <div className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${line.tone}`}>
       <line.Icon className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${line.dot}`} />
-      <span className="leading-relaxed">{line.text}</span>
+      <span className="leading-relaxed">
+        {line.text}
+        {manual}
+      </span>
     </div>
   );
 }

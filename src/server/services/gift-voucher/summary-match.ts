@@ -12,10 +12,31 @@ import type { PrismaClient } from "@prisma/client";
  * rakam birebir tutuyorsa o günün barkodlu çeklerinin hepsi sisteme girilmiş
  * demektir. Tutmuyorsa eksik (ya da fazladan) okutma vardır.
  *
- * BARKODSUZ eski çekler bu denetimin dışındadır: Nebim onları da kasada
- * gösterebilir ama barkodsuz okutmada tutar elle girildiği için fark çıkması
- * her zaman hata anlamına gelmez — bu yüzden sonuç uyarıdır, kilit engeli değil.
+ * BARKODSUZ ESKİ ÇEKLER KARŞILAŞTIRMAYA GİRMEZ (sahibi, 02.12.2026): "Mağaza
+ * özetindeki miktar ile okutulanları kıyaslayabilir; eski gelen hediye çeki
+ * mağaza özetine yansıyamayacağı için onun sadece Mavi alışverişi doğru mu,
+ * doğru çek verildi mi ve 1 ay kontrolü yapılır." Yani özet YALNIZ barkodlu
+ * çeki bilir; barkodsuz (is_manual) çek toplamı ayrı gösterilir, farka katılmaz.
+ * Önceden hepsi birlikte toplanıyordu ve her eski çek "fazla okutulmuş" alarmı
+ * veriyordu (Mağusa 17.11 ve 27.11, Girne 24.11, Lefkoşa 16–19.11).
+ *
+ * Sonuç uyarıdır, kilit engeli değil.
  */
+
+/**
+ * KONTROLÜN KALDIRILDIĞI GÜNLER (sahibi, 02.12.2026): "Derimod Lefkoşa'da
+ * sadece 27-28-29'una hediye çeklerini giremeyecekler, ona kontrol yok."
+ * Bu günlerde karşılaştırma yapılmaz: kartta uyarı çıkmaz, denetim listesine
+ * girmez. Tek seferlik istisnadır; yeni istisna ancak sahibi söylerse eklenir.
+ */
+const WAIVED: { store_id: string; from: string; to: string }[] = [
+  { store_id: "58d1f3b2-e057-4b3e-9a06-0de8474b20b0", from: "2026-11-27", to: "2026-11-29" }, // DERIMOD LEFKOSA
+];
+
+/** Aralığın herhangi bir günü istisnadaysa karşılaştırma yapılmaz. */
+export function giftVoucherCheckWaived(storeId: string, from: string, to: string): boolean {
+  return WAIVED.some((w) => w.store_id === storeId && w.from <= to && w.to >= from);
+}
 
 export type GiftVoucherMatchState =
   /** Özetteki tutar okutulan çeklerle birebir aynı. */
@@ -29,12 +50,17 @@ export type GiftVoucherMatchState =
   /** Gün için mağaza özeti henüz yüklenmemiş. */
   | "no_summary"
   /** Özet, bu alan okunmaya başlamadan önce analiz edilmiş. */
-  | "unread";
+  | "unread"
+  /** Yönetici kararıyla bu gün karşılaştırılmıyor. */
+  | "waived";
 
 export type GiftVoucherMatch = {
-  /** Sisteme okutulan çeklerin toplamı (aralık birleşikse tüm günler). */
+  /** Sisteme okutulan BARKODLU çeklerin toplamı (aralık birleşikse tüm günler) — özetle karşılaştırılan rakam. */
   scanned_total: number;
   scanned_count: number;
+  /** Barkodsuz eski çekler: özete yansımaz, karşılaştırmaya girmez; yalnız bilgi. */
+  manual_total: number;
+  manual_count: number;
   /** Mağaza özetindeki "Hediye Çeki" tutarı; okunamadıysa null. */
   summary_total: number | null;
   /** summary_total − scanned_total */
@@ -122,14 +148,28 @@ export async function giftVoucherSummaryMatch(
   const from = summary?.period_start ? iso(summary.period_start) : dateIso;
   const to = summary?.period_end ? iso(summary.period_end) : dateIso;
 
-  const g = await prisma.giftVoucherClaim.aggregate({
+  const groups = await prisma.giftVoucherClaim.groupBy({
+    by: ["is_manual"],
     where: { used_store_id: storeId, used_date: { gte: day(from), lte: day(to) } },
     _sum: { amount: true },
     _count: true,
   });
-  const scanned_total = Math.round(num(g._sum.amount) * 100) / 100;
-  const base = { scanned_total, scanned_count: g._count, from, to, merged: from !== to };
+  const part = (manual: boolean) => {
+    const g = groups.find((x) => x.is_manual === manual);
+    return { total: Math.round(num(g?._sum.amount) * 100) / 100, count: g?._count ?? 0 };
+  };
+  const scanned_total = part(false).total;
+  const base = {
+    scanned_total,
+    scanned_count: part(false).count,
+    manual_total: part(true).total,
+    manual_count: part(true).count,
+    from,
+    to,
+    merged: from !== to,
+  };
 
+  if (giftVoucherCheckWaived(storeId, from, to)) return { ...base, summary_total: null, diff: 0, state: "waived" };
   if (!summary) return { ...base, summary_total: null, diff: 0, state: "no_summary" };
   return { ...base, ...decide(readUsed(summary.parsed), scanned_total) };
 }
@@ -186,14 +226,17 @@ export async function giftVoucherAudit(
   }
   const claims = await prisma.giftVoucherClaim.findMany({
     where: { used_store_id: { in: ids }, used_date: { gte: day(lo), lte: day(hi) } },
-    select: { used_store_id: true, used_date: true, amount: true },
+    select: { used_store_id: true, used_date: true, amount: true, is_manual: true },
   });
+  // Yalnız BARKODLU çekler özetle karşılaştırılır; barkodsuzlar ayrı sayılır.
   const byDay = new Map<string, { total: number; count: number }>();
+  const manualByDay = new Map<string, { total: number; count: number }>();
   for (const c of claims) {
     if (!c.used_store_id || !c.used_date) continue;
     const k = `${c.used_store_id}|${iso(c.used_date)}`;
-    const cur = byDay.get(k) ?? { total: 0, count: 0 };
-    byDay.set(k, { total: cur.total + num(c.amount), count: cur.count + 1 });
+    const map = c.is_manual ? manualByDay : byDay;
+    const cur = map.get(k) ?? { total: 0, count: 0 };
+    map.set(k, { total: cur.total + num(c.amount), count: cur.count + 1 });
   }
 
   const days = (from: string, to: string) => {
@@ -214,6 +257,8 @@ export async function giftVoucherAudit(
     const to = iso(s.period_end ?? s.daily_record.date);
     let total = 0;
     let count = 0;
+    let manualTotal = 0;
+    let manualCount = 0;
     for (const d of days(from, to)) {
       covered.add(`${storeId}|${d}`);
       const hit = byDay.get(`${storeId}|${d}`);
@@ -221,7 +266,13 @@ export async function giftVoucherAudit(
         total += hit.total;
         count += hit.count;
       }
+      const man = manualByDay.get(`${storeId}|${d}`);
+      if (man) {
+        manualTotal += man.total;
+        manualCount += man.count;
+      }
     }
+    if (giftVoucherCheckWaived(storeId, from, to)) continue;
     const scanned_total = Math.round(total * 100) / 100;
     const parsed = s.upload?.parsed_data_json;
     const used = readUsed(
@@ -239,6 +290,8 @@ export async function giftVoucherAudit(
         store_name: nameOf.get(storeId) ?? "—",
         scanned_total,
         scanned_count: count,
+        manual_total: Math.round(manualTotal * 100) / 100,
+        manual_count: manualCount,
         from,
         to,
         merged: from !== to,
@@ -252,11 +305,14 @@ export async function giftVoucherAudit(
     const [storeId, date] = k.split("|") as [string, string];
     if (date < range.from || date > range.to) continue;
     if (v.total <= EPS) continue;
+    if (giftVoucherCheckWaived(storeId, date, date)) continue;
     rows.push({
       store_id: storeId,
       store_name: nameOf.get(storeId) ?? "—",
       scanned_total: Math.round(v.total * 100) / 100,
       scanned_count: v.count,
+      manual_total: Math.round((manualByDay.get(k)?.total ?? 0) * 100) / 100,
+      manual_count: manualByDay.get(k)?.count ?? 0,
       summary_total: null,
       diff: 0,
       state: "no_summary",
