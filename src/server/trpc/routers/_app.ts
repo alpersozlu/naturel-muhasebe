@@ -22,6 +22,7 @@ import { meritRouter } from "./merit";
 import { peopleCountRouter } from "./peopleCount";
 import { payrollRouter } from "./payroll";
 import { posFaultRouter } from "./posFault";
+import { fxRateRouter } from "./fxRate";
 import { staffPayRouter } from "./staffPay";
 import { pdfSelfTest } from "@/server/services/payroll/performance";
 
@@ -60,6 +61,7 @@ export const appRouter = router({
   peopleCount: peopleCountRouter,
   payroll: payrollRouter,
   posFault: posFaultRouter,
+  fxRate: fxRateRouter,
   staffPay: staffPayRouter,
 });
 

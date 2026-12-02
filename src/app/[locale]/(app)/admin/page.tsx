@@ -3,6 +3,7 @@ import { AdminStats } from "@/components/admin/admin-stats";
 import { UsersPanel } from "@/components/admin/users-panel";
 import { OrgHierarchy } from "@/components/admin/org-hierarchy";
 import { CreateBrandButton } from "@/components/admin/brand-form-dialog";
+import { FxRatesCard } from "@/components/admin/fx-rates-card";
 import { BridgeFreshness } from "@/components/nebim-sales/bridge-freshness";
 
 export default function AdminPage() {
@@ -19,6 +20,8 @@ export default function AdminPage() {
       <BridgeFreshness onlyWhenStale />
 
       <AdminStats />
+
+      <FxRatesCard />
 
       <UsersPanel />
 

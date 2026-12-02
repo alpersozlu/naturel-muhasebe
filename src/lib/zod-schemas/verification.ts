@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FX_CASH_CURRENCIES } from "@/lib/fx-cash";
 
 export const verifyMonthSchema = z.object({
   store_id: z.string().uuid(),
@@ -17,7 +18,18 @@ export const dailyRecordIdSchema = z.object({
 export const setReportedCashSchema = z.object({
   store_id: z.string().uuid(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** TL kısmı. Döviz varsa toplam = bu + Σ döviz × şirket alış kuru (sunucu hesaplar). */
   amount: z.number().min(0).max(1_000_000_000),
+  /** Kasadaki döviz (adet olarak): Euro / Sterlin / Dolar. Kur sunucuda günün kurundan alınır. */
+  fx: z
+    .array(
+      z.object({
+        currency: z.enum(FX_CASH_CURRENCIES),
+        amount: z.number().min(0).max(10_000_000),
+      })
+    )
+    .max(FX_CASH_CURRENCIES.length)
+    .optional(),
   note: z.string().trim().max(300).optional(),
 });
 

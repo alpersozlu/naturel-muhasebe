@@ -1200,6 +1200,7 @@ type Row = {
     gift_voucher: number;
     expenses: number;
     reported_cash: number;
+    reported_cash_detail?: string | null;
     bank_receipts: number;
     has_reported_cash: boolean;
     has_bank_receipt: boolean;
@@ -1252,7 +1253,10 @@ function ComparisonTable({
                   {r.cash_breakdown ? (
                     <div className="text-[10px] text-muted-foreground mt-0.5 tabular-nums flex flex-wrap gap-x-2">
                       {r.cash_breakdown.has_reported_cash ? (
-                        <span>Sayım: {TRY_FMT.format(r.cash_breakdown.reported_cash)}</span>
+                        <span title={r.cash_breakdown.reported_cash_detail ?? undefined}>
+                          Sayım: {TRY_FMT.format(r.cash_breakdown.reported_cash)}
+                          {r.cash_breakdown.reported_cash_detail ? ` (${r.cash_breakdown.reported_cash_detail})` : ""}
+                        </span>
                       ) : null}
                       {r.cash_breakdown.has_bank_receipt ? (
                         <span>+ Dekont: {TRY_FMT.format(r.cash_breakdown.bank_receipts)}</span>

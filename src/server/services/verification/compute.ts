@@ -1,4 +1,5 @@
 import "server-only";
+import { cashBreakdownText, parseFxLines } from "@/lib/fx-cash";
 import type { PrismaClient } from "@prisma/client";
 import { MAVI_WIRE_IN_KASA_FROM, TOLERANCE_TL } from "@/lib/constants";
 
@@ -37,6 +38,8 @@ export type ComparisonRow = {
     gift_voucher: number;
     expenses: number;
     reported_cash: number;
+    /** Sayım dövizliyse dökümü ("TL … · 100,00 € × 55,00 = 5.500,00 ₺"); yalnız TL ise null. */
+    reported_cash_detail?: string | null;
     bank_receipts: number;
     has_reported_cash: boolean;
     has_bank_receipt: boolean;
@@ -239,6 +242,14 @@ export async function computeDay(
   );
   const anyReportedCash = records.some((r) => r.reported_cash_try !== null);
   const reportedCash = anyReportedCash ? reportedCashRaw : null;
+  // Dövizli sayımın dökümü (yalnız gösterim; hesap toplam TL karşılığıyla yapılır).
+  const reportedCashDetail =
+    records
+      .map((r) =>
+        cashBreakdownText(r.reported_cash_tl != null ? num(r.reported_cash_tl) : null, parseFxLines(r.reported_cash_fx))
+      )
+      .filter(Boolean)
+      .join(" + ") || null;
 
   // ── Nakit kaynak bileşenleri ──
   // İki senaryo:
@@ -373,6 +384,7 @@ export async function computeDay(
         gift_voucher: giftVoucherTotal,
         expenses: masrafToplam,
         reported_cash: reportedCash ?? 0,
+        reported_cash_detail: reportedCashDetail,
         // Havale ayrı satırda gösteriliyorsa burada tekrar listeleme
         bank_receipts: wireIsSeparate ? 0 : bankReceiptTotal,
         has_reported_cash: reportedCash !== null,

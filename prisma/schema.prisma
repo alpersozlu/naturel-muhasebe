@@ -311,6 +311,14 @@ model DailyRecord {
   reported_cash_try  Decimal?  @db.Decimal(14, 2)
   reported_cash_note String?
   reported_cash_at   DateTime?
+  // DÖVİZLİ SAYIM (sahibi, 02.12.2026): kasadaki nakit TL + Euro + Sterlin
+  // olarak ayrı yazılır. `reported_cash_try` her zaman TOPLAM TL karşılığıdır
+  // (TL + Σ döviz × şirket alış kuru) — tüm hesaplar onu okumaya devam eder.
+  // `reported_cash_tl` = TL kısmı; `reported_cash_fx` = [{currency, amount,
+  // rate, try}] — kur kayıt anında damgalanır, sonradan kur değişse de gün
+  // kendi kuruyla kalır. Eski kayıtlarda ikisi de boştur (hepsi TL).
+  reported_cash_tl   Decimal?  @db.Decimal(14, 2)
+  reported_cash_fx   Json?
 
   // Hediye çeki — gün için manuel toplam (kullanıcı dosya yüklemez, sadece
   // miktar girer). Nakit denklemi: hediye + masraf + (sayım + dekont) =
@@ -2013,4 +2021,21 @@ model PosFaultReport {
 
   @@index([store_id, date])
   @@index([resolved_at])
+}
+
+// ŞİRKET ALIŞ KURLARI (sahibi, 02.12.2026): "Poundu 65'ten, Euro'yu 55'ten
+// alırız" — mağaza kasasındaki dövizin TL karşılığı bu kurla hesaplanır.
+// Kur düzenli değişir: her değişiklik yeni bir satırdır (geçerlilik tarihiyle).
+// Bir günün kuru = o para biriminde valid_from ≤ gün olan EN YENİ satır.
+model CompanyFxRate {
+  id              String   @id @default(uuid())
+  currency        Currency
+  rate            Decimal  @db.Decimal(10, 4) // 1 birim döviz = kaç TL
+  valid_from      DateTime @db.Date
+  note            String?
+  created_by      String?
+  created_by_name String?
+  created_at      DateTime @default(now())
+
+  @@unique([currency, valid_from])
 }

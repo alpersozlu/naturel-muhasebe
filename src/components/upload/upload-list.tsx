@@ -151,6 +151,8 @@ type EntryRow = {
   kind: EntryKind;
   amount_try: number;
   note: string | null;
+  /** Dövizli günlük nakdin dökümü (TL · Euro · Sterlin) */
+  detail?: string | null;
   who: string | null;
   at: Date;
   nebim?: {
@@ -215,9 +217,12 @@ function EntryRowItem({ entry }: { entry: EntryRow }) {
                 <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Not</div>
                 <div className="text-sm text-foreground truncate">{entry.note}</div>
               </>
-            ) : (
+            ) : entry.detail ? null : (
               <div className="text-xs text-muted-foreground">Not girilmedi</div>
             )}
+            {entry.detail ? (
+              <div className={`text-xs text-muted-foreground tabular-nums ${entry.note ? "mt-1" : ""}`}>{entry.detail}</div>
+            ) : null}
             {entry.nebim ? <NebimCheckLine n={entry.nebim} amount={entry.amount_try} /> : null}
           </div>
         </div>
@@ -233,6 +238,9 @@ function EntryRowItem({ entry }: { entry: EntryRow }) {
       </div>
       {entry.note ? (
         <div className="lg:hidden mt-2 text-xs text-muted-foreground">{entry.note}</div>
+      ) : null}
+      {entry.detail ? (
+        <div className="lg:hidden mt-1 text-xs text-muted-foreground tabular-nums">{entry.detail}</div>
       ) : null}
       {entry.nebim ? <div className="lg:hidden"><NebimCheckLine n={entry.nebim} amount={entry.amount_try} /></div> : null}
     </div>

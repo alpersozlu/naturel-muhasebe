@@ -8,6 +8,9 @@ import {
   noSalesBlocker,
 } from "@/server/services/daily-record";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
+import { FX_META, buildFxLines, cashBreakdownText, cashTotalTry, parseFxLines } from "@/lib/fx-cash";
+import { fxRatesForDay } from "@/server/services/fx-rates";
 import { router, protectedProcedure } from "../trpc";
 import {
   dailyRecordIdSchema,
@@ -578,6 +581,8 @@ export const dailyRecordRouter = router({
         select: {
           id: true,
           reported_cash_try: true,
+          reported_cash_tl: true,
+          reported_cash_fx: true,
           reported_cash_note: true,
           reported_cash_at: true,
           gift_voucher_try: true,
@@ -610,6 +615,8 @@ export const dailyRecordRouter = router({
           | "corporate_purchase";
         amount_try: number;
         note: string | null;
+        /** Günlük nakit dövizliyse dökümü: "TL … · 100,00 € × 55,00 = 5.500,00 ₺" */
+        detail?: string | null;
         /** Derimod kurumsal/yönetim alışverişi: NEBİM fişiyle karşılaştırma (Mavi'de yok) */
         nebim?: CorporateNebimCheck | null;
         who: string | null;
@@ -622,6 +629,10 @@ export const dailyRecordRouter = router({
           kind: "daily_cash",
           amount_try: dr.reported_cash_try.toNumber(),
           note: dr.reported_cash_note,
+          detail: cashBreakdownText(
+            dr.reported_cash_tl != null ? dr.reported_cash_tl.toNumber() : null,
+            parseFxLines(dr.reported_cash_fx)
+          ),
           who: null,
           at: dr.reported_cash_at ?? day,
         });
@@ -696,11 +707,14 @@ export const dailyRecordRouter = router({
         },
         select: {
           reported_cash_try: true,
+          reported_cash_tl: true,
+          reported_cash_fx: true,
           reported_cash_note: true,
           reported_cash_at: true,
         },
       });
-      return dr;
+      if (!dr) return null;
+      return { ...dr, reported_cash_fx: parseFxLines(dr.reported_cash_fx) };
     }),
 
   /**
@@ -782,24 +796,35 @@ export const dailyRecordRouter = router({
         }
       }
 
+      // DÖVİZ (sahibi, 02.12.2026): Euro / Sterlin adedi günün ŞİRKET ALIŞ KURUYLA
+      // TL'ye çevrilir; `reported_cash_try` = TL + Σ döviz karşılığı (toplam).
+      // Kur istemciden alınmaz — sunucu tablodan okur ve kayda damgalar.
+      const wantsFx = (input.fx ?? []).some((f) => f.amount > 0);
+      const { lines: fxLines, missing } = buildFxLines(
+        input.fx ?? [],
+        wantsFx ? await fxRatesForDay(ctx.prisma, input.date) : []
+      );
+      if (missing.length > 0) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `${missing.map((c) => FX_META[c].label).join(", ")} için bu tarihte şirket alış kuru tanımlı değil. Kuru yönetici girer; o zamana kadar yalnız TL yazın.`,
+        });
+      }
+      const cash = {
+        reported_cash_try: cashTotalTry(input.amount, fxLines),
+        reported_cash_tl: input.amount,
+        reported_cash_fx: fxLines.length > 0 ? (fxLines as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+        reported_cash_note: input.note ?? null,
+        reported_cash_at: new Date(),
+      };
+
       // DailyRecord yoksa oluştur (lazy)
       const dr = await ctx.prisma.dailyRecord.upsert({
         where: {
           store_id_date: { store_id: input.store_id, date: dateObj },
         },
-        create: {
-          store_id: input.store_id,
-          date: dateObj,
-          status: "draft",
-          reported_cash_try: input.amount,
-          reported_cash_note: input.note ?? null,
-          reported_cash_at: new Date(),
-        },
-        update: {
-          reported_cash_try: input.amount,
-          reported_cash_note: input.note ?? null,
-          reported_cash_at: new Date(),
-        },
+        create: { store_id: input.store_id, date: dateObj, status: "draft", ...cash },
+        update: cash,
       });
 
       if (dr.status === "locked" && !isAdmin(ctx.user)) {

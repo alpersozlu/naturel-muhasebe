@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { cashBreakdownText, parseFxLines } from "@/lib/fx-cash";
 import {
   ChevronLeft,
   Store as StoreIcon,
@@ -102,6 +103,12 @@ export default async function DayDetailPage({
 
   const reportedCash = dailyRecord?.reported_cash_try
     ? num(dailyRecord.reported_cash_try)
+    : null;
+  const reportedCashDetail = dailyRecord
+    ? cashBreakdownText(
+        dailyRecord.reported_cash_tl != null ? num(dailyRecord.reported_cash_tl) : null,
+        parseFxLines(dailyRecord.reported_cash_fx)
+      )
     : null;
   const summaryCash = dailyRecord?.store_summary?.cash_sales_try
     ? num(dailyRecord.store_summary.cash_sales_try)
@@ -252,6 +259,9 @@ export default async function DayDetailPage({
                 <div className="flex items-center justify-between pt-2 border-t text-xs">
                   <span className="text-muted-foreground">
                     Müdür kasa sayımı
+                    {reportedCashDetail ? (
+                      <span className="block text-[11px] tabular-nums">{reportedCashDetail}</span>
+                    ) : null}
                   </span>
                   <div className="flex items-center gap-3 tabular-nums">
                     <span className="text-foreground">
