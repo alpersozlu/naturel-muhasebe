@@ -858,7 +858,7 @@ function UploadRowItem({
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
               {meta.label}
-              {(upload.user_meta_json as { manual_pos?: boolean; manual_bank_receipt?: boolean } | null)?.manual_pos || (upload.user_meta_json as { manual_bank_receipt?: boolean } | null)?.manual_bank_receipt ? (
+              {(upload.user_meta_json as { manual_pos?: boolean } | null)?.manual_pos || (upload.user_meta_json as { manual_bank_receipt?: boolean } | null)?.manual_bank_receipt || (upload.user_meta_json as { manual_z?: boolean } | null)?.manual_z ? (
                 <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 ring-1 ring-amber-200" title={String((upload.user_meta_json as { reason?: string }).reason ?? "")}>
                   Elle giriş
                 </span>

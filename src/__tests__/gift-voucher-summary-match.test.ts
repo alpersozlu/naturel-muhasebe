@@ -48,6 +48,10 @@ describe("hediye çeki ↔ mağaza özeti (sahibi, 02.12.2026)", () => {
     expect(giftVoucherCheckWaived(LEFKOSA, "2026-11-26", "2026-11-26")).toBe(false);
     expect(giftVoucherCheckWaived(LEFKOSA, "2026-11-30", "2026-11-30")).toBe(false);
     expect(giftVoucherCheckWaived(OTHER, "2026-11-28", "2026-11-28")).toBe(false);
+    // Derimod Mağusa 25.11.2026: çekler ve fiş kayboldu (sahibi, 03.12.2026) — yalnız o gün.
+    expect(giftVoucherCheckWaived("7ea8fe28-7cf6-4ae1-be0c-615ccea07ceb", "2026-11-25", "2026-11-25")).toBe(true);
+    expect(giftVoucherCheckWaived("7ea8fe28-7cf6-4ae1-be0c-615ccea07ceb", "2026-11-26", "2026-11-26")).toBe(false);
+    expect(giftVoucherCheckWaived("7ea8fe28-7cf6-4ae1-be0c-615ccea07ceb", "2026-11-24", "2026-11-24")).toBe(false);
     // birleşik özet aralığı istisna gününe değiyorsa karşılaştırılmaz
     expect(giftVoucherCheckWaived(LEFKOSA, "2026-11-29", "2026-11-30")).toBe(true);
     expect((await giftVoucherSummaryMatch(fakePrisma({ used: 4750, barcoded: 0, manual: 0 }), LEFKOSA, "2026-11-30")).state).toBe("missing");

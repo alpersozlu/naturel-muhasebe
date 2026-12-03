@@ -34,6 +34,8 @@ import type { PrismaClient } from "@prisma/client";
  */
 const WAIVED: { store_id: string; from: string; to: string }[] = [
   { store_id: "58d1f3b2-e057-4b3e-9a06-0de8474b20b0", from: "2026-11-27", to: "2026-11-29" }, // DERIMOD LEFKOSA
+  // Çekler ve fiş kayboldu, okutulamadı; 2.250,00 ₺ elle kaydedildi (sahibi, 03.12.2026).
+  { store_id: "7ea8fe28-7cf6-4ae1-be0c-615ccea07ceb", from: "2026-11-25", to: "2026-11-25" }, // DERIMOD MAGUSA
 ];
 
 /** Aralığın herhangi bir günü istisnadaysa karşılaştırma yapılmaz. */

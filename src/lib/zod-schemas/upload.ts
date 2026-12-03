@@ -125,6 +125,18 @@ export const manualPosSlipSchema = z.object({
   note: z.string().trim().min(5, "Kaynağı yazın (ör. banka ekstresi, kim öğrendi)").max(500),
 });
 
+/**
+ * Yönetici: fotoğrafı alınamayan Z raporunu tutarıyla elle girer
+ * (upload.addManualZReport — sahibi, 03.12.2026, Derimod Mağusa 25.11.2026).
+ */
+export const manualZReportSchema = z.object({
+  store_id: z.string().uuid(),
+  date: dateOnly,
+  amount: z.number().finite().positive("Tutar 0'dan büyük olmalı").max(100_000_000),
+  report_no: z.string().trim().max(20).optional(),
+  note: z.string().trim().min(5, "Nedenini yazın (ör. Z fotoğrafı alınamadı, kim bildirdi)").max(500),
+});
+
 /** Yönetici: okunamayan fatura tutarını elle verip yüklemeyi yeniden okut (upload.fixExpenseAmount). */
 export const uploadFixExpenseAmountSchema = z.object({
   id: z.string().uuid(),
