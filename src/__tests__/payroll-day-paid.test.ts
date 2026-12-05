@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayPaidBase, dayRate, workedDaysInPeriod } from "@/server/services/payroll/rules";
+import { dayPaidBase, dayRate, overtimeBaseFor, workedDaysInPeriod } from "@/server/services/payroll/rules";
 import { lineUpdateSchema } from "@/lib/zod-schemas/payroll";
 import { computeLine, type LineInput } from "@/server/services/payroll/compute";
 
@@ -32,6 +32,27 @@ describe("günle ödenen personel", () => {
     expect(c.overtime_amount).toBe(38173.1);
     expect(c.payment1_due).toBe(0);
     expect(c.payment2_due).toBe(38173.1);
+  });
+
+  it("kısmi ayda mesai saat ücreti kart bazından: ay içinde giren yarı fiyatına ödenmez", () => {
+    // Elçin, Kasım 2026: 17.11'de başladı, satır bazı 12 gün × 2.726,65 = 32.719,80; kart 70.893,00
+    expect(overtimeBaseFor({ paidByDay: false, workedDays: 12, cardBase: 70893 })).toBe(70893);
+    expect(overtimeBaseFor({ paidByDay: true, workedDays: null, cardBase: 70893 })).toBe(70893);
+    // tam ay: satır bazı kullanılır
+    expect(overtimeBaseFor({ paidByDay: false, workedDays: null, cardBase: 65001.45 })).toBeUndefined();
+    const line: LineInput = {
+      base_salary: dayPaidBase(70893, 12), commission_profile: "none", overtime_hours: 4.5,
+      overtime_base: overtimeBaseFor({ paidByDay: false, workedDays: 12, cardBase: 70893 }),
+      own_revenue_nd: null, own_revenue_denim: null, own_revenue: null, own_target: null,
+      achievement_accepted: null, commission_override: null, commission_note: null,
+      perfume_units: 0, garment_units: 0, top_seller: false, extra_premium: 0, extra_premium_note: null,
+      paid_month_early: false, status: "active",
+    };
+    const c = computeLine(line, { revenue: null, target: null }, []);
+    expect(c.hourly_rate).toBe(340.83);
+    expect(c.overtime_amount).toBe(1533.74);
+    // baz verilmeseydi: 32.719,80 ÷ 208 = 157,31 → 707,89
+    expect(computeLine({ ...line, overtime_base: undefined }, { revenue: null, target: null }, []).hourly_rate).toBe(157.31);
   });
 
   it("kısmi ay: giriş/çıkış aralığında pazarsız gün sayısı", () => {

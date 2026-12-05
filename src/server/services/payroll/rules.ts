@@ -23,6 +23,16 @@ export function dayPaidBase(monthlyBase: number, days: number): number {
   return r2(dayRate(monthlyBase) * days);
 }
 /**
+ * Mesai saat ücretinin bazı. Satır bazı o ayın MAAŞIDIR; ay içinde işe giren / ayrılan
+ * ya da günle ödenen kişide satır bazı kısmidir (12 gün × gün ücreti) ya da 0'dır —
+ * saat ücreti ondan hesaplanırsa mesai yarı fiyatına ödenir (Elçin, Kasım 2026: 32.719,80 ÷ 208
+ * = 157,31 yerine 70.893,00 ÷ 208 = 340,83). Gün sayısı yazılı satırda baz KART bazıdır;
+ * tam ayda satır bazı kullanılır (undefined döner).
+ */
+export function overtimeBaseFor(opts: { paidByDay: boolean; workedDays: number | null; cardBase: number }): number | undefined {
+  return opts.paidByDay || opts.workedDays != null ? opts.cardBase : undefined;
+}
+/**
  * Kısmi ay: ayın içinde işe giren / ayrılan için çalıştığı gün sayısı önerisi —
  * giriş–çıkış aralığının ay içindeki kısmı, PAZARLAR SAYILMAZ (Alp, 02.11.2026:
  * Semanur 5–31 Ekim = 24 gün). Maaş = gün × (baz ÷ 26). Tarih yoksa tam ay (null).

@@ -58,9 +58,9 @@ export type LineInput = {
    */
   day_pay?: number;
   /**
-   * Mesai saat ücretinin bazı — günle ödenende satır bazı 0 olduğu için kart bazı
-   * (brüt asgari) verilir: 8 saatin üstü saat × (kart bazı ÷ 208) ödenir
-   * (sahibi, 01.12.2026 — Neçirvan). Boşsa satır bazı.
+   * Mesai saat ücretinin bazı — günle ödenende satır bazı 0, ay içinde giren / ayrılanda
+   * kısmi olduğu için kart bazı verilir: saat × (kart bazı ÷ 208) ödenir
+   * (sahibi, 01.12.2026 — Neçirvan; kısmi ay 06.12.2026 — rules.ts overtimeBaseFor). Boşsa satır bazı.
    */
   overtime_base?: number;
   own_revenue_nd: number | null;

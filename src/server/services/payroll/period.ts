@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { computeLine, type EntryLike, type LineCalc, type LineInput } from "./compute";
-import { dayPaidBase, periodLabel, workedDaysInPeriod } from "./rules";
+import { dayPaidBase, overtimeBaseFor, periodLabel, workedDaysInPeriod } from "./rules";
 import { applyLoanInstallments } from "./loans";
 import { partialBasesForPeriod } from "./partial-period";
 
@@ -46,7 +46,10 @@ export function toLineInput(l: LineWithRels): LineInput {
     commission_profile: l.commission_profile,
     overtime_hours: n0(l.overtime_hours),
     day_pay: l.employee.paid_by_day && l.worked_days != null ? dayPaidBase(n0(l.employee.base_salary), n0(l.worked_days)) : 0,
-    ...(l.employee.paid_by_day ? { overtime_base: n0(l.employee.base_salary) } : {}),
+    ...(() => {
+      const ob = overtimeBaseFor({ paidByDay: l.employee.paid_by_day, workedDays: num(l.worked_days), cardBase: n0(l.employee.base_salary) });
+      return ob === undefined ? {} : { overtime_base: ob };
+    })(),
     own_revenue_nd: num(l.own_revenue_nd),
     own_revenue_denim: num(l.own_revenue_denim),
     own_revenue: num(l.own_revenue),
