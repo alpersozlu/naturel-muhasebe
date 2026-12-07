@@ -285,7 +285,8 @@ function Summary({
   const hours = numOf(draft.overtime_hours);
   const days = numOf(draft.worked_days);
   const ach = c.commission.achievement_used;
-  const hasSalary = !line.paid_by_day;
+  // Günle ödenende gün ücreti maaştır: gün girildiyse Maaş (Ödeme 1) kutusunda görünür.
+  const hasSalary = !line.paid_by_day || c.day_pay_amount > 0.005;
 
   // Ödeme 2 kalemleri: toplam Ödeme 2'den farklıysa fark tek satırla açıklanır
   // (ödenmeyen maaş bakiyesi eklenir; ek ve kesintinin Ödeme 1'de karşılanan kısmı çıkar).
@@ -295,7 +296,6 @@ function Summary({
   if (c.garment_amount) p2.push({ label: "Giysi primi", detail: `${Math.round(numOf(draft.garment_units))} adet`, amount: c.garment_amount });
   if (c.perfume_amount) p2.push({ label: "Parfüm primi", detail: `${Math.round(numOf(draft.perfume_units))} adet`, amount: c.perfume_amount });
   if (c.extra_premium) p2.push({ label: "Ek prim", detail: draft.extra_premium_note || undefined, amount: c.extra_premium });
-  if (c.day_pay_amount) p2.push({ label: "Gün ücreti", detail: `${hoursTr(days)} gün`, amount: c.day_pay_amount });
   const otOnly = Math.round((c.overtime_amount - c.day_pay_amount) * 100) / 100;
   if (otOnly) p2.push({ label: "Mesai", detail: `${hoursTr(hours)} saat`, amount: otOnly });
   if (c.additions_total) p2.push({ label: "Eklemeler", amount: c.additions_total, tone: "text-emerald-700" });
@@ -321,7 +321,11 @@ function Summary({
       <Statement title="Maaş" tag="Ödeme 1" status={!hasSalary ? null : c.base_paid ? <Chip tone="ok">ödendi</Chip> : <Chip tone="wait">bekliyor</Chip>}>
         {hasSalary ? (
           <>
-            <Row label="Baz maaş" detail={draft.worked_days.trim() !== "" ? `${hoursTr(days)} gün çalıştı` : undefined} amount={draftBase(line, draft)} plain />
+            {line.paid_by_day ? (
+              <Row label="Gün ücreti" detail={`${hoursTr(days)} gün × ${money(dayRate(line.card_base_salary))}`} amount={c.day_pay_amount} plain />
+            ) : (
+              <Row label="Baz maaş" detail={draft.worked_days.trim() !== "" ? `${hoursTr(days)} gün çalıştı` : undefined} amount={draftBase(line, draft)} plain />
+            )}
             {c.additions_total ? <Row label="Ek hak ediş" amount={c.additions_total} tone="text-emerald-700" /> : null}
             {c.deductions_from_salary ? <Row label="Kesinti" amount={-c.deductions_from_salary} tone="text-rose-700" /> : null}
             {c.advances_total ? <Row label="Avans" amount={-c.advances_total} /> : null}
@@ -329,7 +333,7 @@ function Summary({
             <Total label="Kalan maaş" amount={c.payment1_due} done={c.base_paid} />
           </>
         ) : (
-          <p className="py-3 text-sm text-muted-foreground">Günle ödenir: maaş yok, çalıştığı günlerin ücreti Ödeme 2’de ödenir.</p>
+          <p className="py-3 text-sm text-muted-foreground">Günle ödenir: bu ay çalıştığı gün henüz girilmedi. Gün girilince ücreti burada, maaşla birlikte ödenir.</p>
         )}
       </Statement>
 

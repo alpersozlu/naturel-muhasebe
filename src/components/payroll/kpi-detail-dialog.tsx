@@ -103,7 +103,7 @@ function Paid({ lines, onPick }: { lines: ComputedLine[]; onPick: (id: string) =
 }
 
 function Salaries({ lines, onPick }: { lines: ComputedLine[]; onPick: (id: string) => void }) {
-  const withBase = lines.filter((l) => l.base_salary > 0);
+  const withBase = lines.filter((l) => l.base_salary > 0 || l.calc.day_pay_amount > 0);
   const paid = withBase.filter((l) => l.calc.base_paid);
   const unpaid = withBase.filter((l) => !l.calc.base_paid).sort((a, b) => b.calc.payment1_due - a.calc.payment1_due);
   const unpaidTotal = unpaid.reduce((s, l) => s + l.calc.payment1_due, 0);

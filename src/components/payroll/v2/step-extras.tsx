@@ -366,10 +366,10 @@ function ExtrasRow({ l, ot, onOpen }: { l: ComputedLine; ot: Overtime | undefine
         <div className="text-sm text-muted-foreground">{l.position}</div>
       </td>
       <td className={TD}>
-        {c.overtime_amount > 0.005 ? (
+        {c.overtime_amount - c.day_pay_amount > 0.005 ? (
           <>
-            {money(c.overtime_amount)}
-            <div className="text-sm text-muted-foreground">{l.paid_by_day ? `${hoursTr(l.worked_days ?? 0)} gün` : `${hoursTr(l.overtime_hours)} saat`}</div>
+            {money(c.overtime_amount - c.day_pay_amount)}
+            <div className="text-sm text-muted-foreground">{hoursTr(l.overtime_hours)} saat</div>
           </>
         ) : (
           <Dash />
@@ -416,7 +416,7 @@ function ExtrasRow({ l, ot, onOpen }: { l: ComputedLine; ot: Overtime | undefine
         ) : c.payment2_due > 0.5 ? (
           <>
             <span className="text-base font-semibold">{money(c.payment2_due)}</span>
-            {c.payment2_paid > 0.005 ? <div className="text-sm text-muted-foreground">ödendi {money(c.payment2_paid)}</div> : !c.base_paid && !l.paid_by_day ? <div className="text-sm text-amber-800">maaş da bekliyor</div> : null}
+            {c.payment2_paid > 0.005 ? <div className="text-sm text-muted-foreground">ödendi {money(c.payment2_paid)}</div> : !c.base_paid ? <div className="text-sm text-amber-800">maaş da bekliyor</div> : null}
           </>
         ) : c.payment2_paid > 0.005 ? (
           <>

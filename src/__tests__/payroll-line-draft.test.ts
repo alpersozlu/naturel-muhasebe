@@ -128,13 +128,14 @@ describe("kişi paneli taslağı (line-draft)", () => {
     expect(p.base_salary).toBe(65000);
   });
 
-  it("günle ödenen: gün ücreti Ödeme 2'ye girer, baz 0 kalır", () => {
+  it("günle ödenen: gün ücreti maaştır (Ödeme 1), baz 0 kalır", () => {
     const l = line({ paid_by_day: true, base_salary: 0, worked_days: null, card_base_salary: 70893, commission_profile: "none", own_revenue_nd: null, own_revenue_denim: null, own_target: null, extra_premium: 0, extra_premium_note: null });
     const d = { ...draftFromLine(l), worked_days: "8" };
     const c = computeLine(draftToInput(l, d), store, []);
     expect(draftBase(l, d)).toBe(0);
     expect(c.day_pay_amount).toBe(21813.2); // 2.726,65 × 8
-    expect(c.payment2_due).toBe(21813.2);
+    expect(c.payment1_due).toBe(21813.2);
+    expect(c.payment2_due).toBe(0);
   });
 
   it("ÖZEL başarı yüzde olarak yazılır, oran olarak gider; boşaltılınca null", () => {

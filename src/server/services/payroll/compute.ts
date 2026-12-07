@@ -130,7 +130,11 @@ export type LineCalc = {
   hourly_rate: number;
   /** Mesai ücreti — günle ödenende gün ücreti (day_pay_amount) dahil */
   overtime_amount: number;
-  /** Günle ödenenin gün ücreti (overtime_amount'un içinde) */
+  /**
+   * Günle ödenenin gün ücreti (overtime_amount'un içinde). MAAŞTIR: Maaş
+   * adımında (Ödeme 1) ödenir; Ödeme 2'de yalnız ek mesai + prim kalır
+   * (sahibi, 07.12.2026 — önce Ödeme 2'deydi, Maaş adımında ödendi işaretlenemiyordu).
+   */
   day_pay_amount: number;
   commission: CommissionCalc;
   perfume_amount: number;
@@ -375,13 +379,15 @@ export function computeLine(line: LineInput, store: StoreMonthInput, entries: En
   // ödenmemiş kişide Ödeme 2 ödendikten sonra Ödeme 2 yeniden "ödenecek"
   // görünüyor ve maaş bakiyesi küçülüyordu (07.10.2026: Ekin Doğan / Rojin
   // Arık — ayrılan iki kişi, nakit Ödeme 2 önce ödendi).
-  const p1raw = line.base_salary + additions - deductions - (paid - payment2Paid);
+  // Günle ödenende baz 0'dır; gün ücreti onun maaşıdır ve Ödeme 1'de ödenir.
+  const salary = line.base_salary + dayPay;
+  const p1raw = salary + additions - deductions - (paid - payment2Paid);
   const payment1 = Math.max(0, Math.min(p1raw, net));
   const payment2 = Math.max(0, net - payment1);
   // p1raw < 0 ise maaş kesintiyi karşılayamadı: eksik kadarı Ödeme 2'den düşer
   // (fazla ödeme halinde eksik kesintiden büyük olabilir — kesintiyle sınırlanır).
   const dedFromExtras = Math.min(deductions, Math.max(0, -p1raw));
-  const extras = overtime + commission.final + perfume + garment + topSeller + extra + additions;
+  const extras = overtime - dayPay + commission.final + perfume + garment + topSeller + extra + additions;
 
   const flags: Flag[] = [];
   if (line.status === "left") flags.push({ code: "left", level: "info", text: "Ayrıldı — son bordro / çıkış mutabakatı." });
@@ -393,15 +399,15 @@ export function computeLine(line: LineInput, store: StoreMonthInput, entries: En
       level: "info",
       text: "Maaşı bir ay önceden ödenir — bu ayın talimatına girmez, erken ödeme kayıt olarak işlenir.",
     });
-  if (line.base_salary > 0 && advances > line.base_salary * ADVANCE_WARN_SHARE)
+  if (salary > 0 && advances > salary * ADVANCE_WARN_SHARE)
     flags.push({
       code: "advance_high",
       level: "warn",
-      text: `Avans netin ${fmtPct(advances / line.base_salary)}'i — %50 sınırının üstünde.`,
+      text: `Avans netin ${fmtPct(advances / salary)}'i — %50 sınırının üstünde.`,
     });
-  if (line.base_salary > 0 && (deductions > 0 || advances > 0)) {
+  if (salary > 0 && (deductions > 0 || advances > 0)) {
     // Ek hak edişler (izin ödemesi gibi) de eline geçecek tutara dahildir.
-    const left = line.base_salary + additions - deductions - advances;
+    const left = salary + additions - deductions - advances;
     if (left < NEAR_ZERO_TL)
       flags.push({
         code: "near_zero",

@@ -342,8 +342,9 @@ export async function loadPeriodView(prisma: PrismaClient, periodId: string): Pr
   const sum = (f: (l: ComputedLine) => number) => Math.round(all.reduce((s, l) => s + f(l), 0) * 100) / 100;
   const totals: PeriodView["totals"] = {
     people: all.length,
-    base: sum((l) => l.base_salary),
-    overtime: sum((l) => l.calc.overtime_amount),
+    // günle ödenenin gün ücreti maaştır (Ödeme 1) — mesai toplamından çıkar, baza girer
+    base: sum((l) => l.base_salary + l.calc.day_pay_amount),
+    overtime: sum((l) => l.calc.overtime_amount - l.calc.day_pay_amount),
     commission: sum((l) => l.calc.commission.final),
     premiums: sum(
       (l) => l.calc.perfume_amount + l.calc.garment_amount + l.calc.top_seller_amount + l.calc.extra_premium + l.calc.additions_total
@@ -356,8 +357,8 @@ export async function loadPeriodView(prisma: PrismaClient, periodId: string): Pr
     remaining: sum((l) => l.calc.net_remaining),
     open: all.filter((l) => Math.abs(l.calc.net_remaining) > 0.5).length,
     warnings: all.reduce((s, l) => s + l.calc.flags.filter((f) => f.level !== "info").length, 0),
-    base_lines: all.filter((l) => l.base_salary > 0).length,
-    base_paid_count: all.filter((l) => l.base_salary > 0 && l.calc.base_paid).length,
+    base_lines: all.filter((l) => l.base_salary > 0 || l.calc.day_pay_amount > 0).length,
+    base_paid_count: all.filter((l) => (l.base_salary > 0 || l.calc.day_pay_amount > 0) && l.calc.base_paid).length,
     extras_pending: sum((l) => (l.calc.base_paid ? l.calc.payment2_due : 0)),
     p2_lines: all.filter((l) => l.calc.payment2_in_scope).length,
     p2_settled_count: all.filter((l) => l.calc.payment2_settled).length,

@@ -138,7 +138,7 @@ function categoryLabel(kind: "deduction" | "addition" | "advance" | "payment", c
  * Ödeme 2'den çıkar ("Ödeme 1 ile ödenir" — compute.ts: ekler ve kesintiler önce
  * baz maaşa işler).
  */
-function Payment2Breakdown({ c, hours, days, nextLabel }: { c: LineCalc; hours: number; days: number; nextLabel: string }) {
+function Payment2Breakdown({ c, hours, nextLabel }: { c: LineCalc; hours: number; days?: number; nextLabel: string }) {
   const rows: { label: string; amount: number; tone?: string }[] = [];
   // Sahibi (03.11.2026): "komisyon demek prim demek" — ekranda satış primi diye geçer.
   if (c.commission.final) rows.push({ label: "Satış primi", amount: c.commission.final });
@@ -146,7 +146,6 @@ function Payment2Breakdown({ c, hours, days, nextLabel }: { c: LineCalc; hours: 
   if (c.garment_amount) rows.push({ label: "Giysi primi", amount: c.garment_amount });
   if (c.perfume_amount) rows.push({ label: "Parfüm primi", amount: c.perfume_amount });
   if (c.extra_premium) rows.push({ label: "Ek prim", amount: c.extra_premium });
-  if (c.day_pay_amount) rows.push({ label: `Gün ücreti ${hoursTr(days)} gün`, amount: c.day_pay_amount });
   const otOnly = Math.round((c.overtime_amount - c.day_pay_amount) * 100) / 100;
   if (otOnly) rows.push({ label: `Mesai ${hoursTr(hours)} s`, amount: otOnly });
   if (c.additions_total) rows.push({ label: "Eklemeler", amount: c.additions_total, tone: "text-emerald-700" });
@@ -529,7 +528,7 @@ function StoreExtras({
                       </span>
                     </div>
                     {!l.paid_by_day ? <PartialMonth l={l} value={d.worked_days} period={period} closed={closed} onChange={(v) => patch(l, { worked_days: v })} /> : null}
-                    {!c.base_paid && !l.paid_by_day ? <div className="mt-1 text-xs font-medium text-amber-800">maaş henüz ödenmedi</div> : null}
+                    {!c.base_paid ? <div className="mt-1 text-xs font-medium text-amber-800">maaş henüz ödenmedi</div> : null}
                     <StatusToggleButton line={l} closed={closed} onChanged={onChanged} className="mt-2 h-6 px-2 text-xs font-normal text-muted-foreground" />
                   </td>
 

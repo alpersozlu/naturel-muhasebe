@@ -4,7 +4,7 @@ import { FileSpreadsheet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import type { ComputedLine, PeriodView } from "@/server/services/payroll/period";
-import { PAY_METHOD_SHORT } from "@/server/services/payroll/rules";
+import { dayRate, PAY_METHOD_SHORT } from "@/server/services/payroll/rules";
 import type { BatchChoice } from "../batch-dialog";
 import { money } from "../format";
 import { BatchList } from "./batch-list";
@@ -133,7 +133,16 @@ function SalaryRow({ l, onOpen }: { l: ComputedLine; onOpen: () => void }) {
       </td>
       <td className={TD}>
         {l.paid_by_day ? (
-          <span className="text-muted-foreground">günle ödenir</span>
+          c.day_pay_amount > 0.005 ? (
+            <>
+              {money(c.day_pay_amount)}
+              <div className="text-sm text-muted-foreground">
+                {l.worked_days ?? 0} gün × {money(dayRate(l.card_base_salary))}
+              </div>
+            </>
+          ) : (
+            <span className="text-muted-foreground">günle ödenir · gün girilmedi</span>
+          )
         ) : (
           <span className="inline-flex items-center gap-1.5">
             {money(l.base_salary)} <SalaryBasis basis={l.salary_basis} />
@@ -151,7 +160,7 @@ function SalaryRow({ l, onOpen }: { l: ComputedLine; onOpen: () => void }) {
       <td className={TD}>
         {l.paid_month_early && c.payment1_due <= 0.5 ? (
           <Chip tone="muted">bir ay önceden ödendi</Chip>
-        ) : l.base_salary <= 0 && c.payment1_due <= 0.5 ? (
+        ) : l.base_salary <= 0 && c.day_pay_amount <= 0.005 && c.payment1_due <= 0.5 ? (
           <Dash />
         ) : c.base_paid ? (
           <Chip tone="ok">ödendi</Chip>

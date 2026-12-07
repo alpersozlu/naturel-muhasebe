@@ -302,7 +302,7 @@ export function LineDialog({
               <table className="w-full text-sm">
                 <tbody>
                   <Row label="Baz maaş" v={line.base_salary} />
-                  {c.day_pay_amount ? <Row label={`Gün ücreti (${line.worked_days ?? 0} gün × ${money(dayRate(line.card_base_salary))}, Ödeme 2)`} v={c.day_pay_amount} /> : null}
+                  {c.day_pay_amount ? <Row label={`Gün ücreti (${line.worked_days ?? 0} gün × ${money(dayRate(line.card_base_salary))}, Ödeme 1)`} v={c.day_pay_amount} /> : null}
                   <Row label={`Mesai ${line.overtime_hours ? `(${line.overtime_hours} s × ${money(c.hourly_rate)})` : ""}`} v={c.overtime_amount - c.day_pay_amount} />
                   <Row label="Satış primi" v={c.commission.final} />
                   {c.perfume_amount ? <Row label={`Parfüm primi (${line.perfume_units} adet)`} v={c.perfume_amount} /> : null}
