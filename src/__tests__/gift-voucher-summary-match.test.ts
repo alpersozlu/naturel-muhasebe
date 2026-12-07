@@ -52,6 +52,12 @@ describe("hediye çeki ↔ mağaza özeti (sahibi, 02.12.2026)", () => {
     expect(giftVoucherCheckWaived("7ea8fe28-7cf6-4ae1-be0c-615ccea07ceb", "2026-11-25", "2026-11-25")).toBe(true);
     expect(giftVoucherCheckWaived("7ea8fe28-7cf6-4ae1-be0c-615ccea07ceb", "2026-11-26", "2026-11-26")).toBe(false);
     expect(giftVoucherCheckWaived("7ea8fe28-7cf6-4ae1-be0c-615ccea07ceb", "2026-11-24", "2026-11-24")).toBe(false);
+    // Derimod Girne 01.12.2026: bir defalık, çek okutulmadan kilitlenir (sahibi, 07.12.2026) — yalnız o gün.
+    const GIRNE = "84d78d60-1bfe-4317-bf02-66171030fa6a";
+    expect(giftVoucherCheckWaived(GIRNE, "2026-12-01", "2026-12-01")).toBe(true);
+    expect(giftVoucherCheckWaived(GIRNE, "2026-11-30", "2026-11-30")).toBe(false);
+    expect(giftVoucherCheckWaived(GIRNE, "2026-12-02", "2026-12-02")).toBe(false);
+    expect((await giftVoucherSummaryMatch(fakePrisma({ used: 1000, barcoded: 0, manual: 0 }), GIRNE, "2026-12-01")).state).toBe("waived");
     // birleşik özet aralığı istisna gününe değiyorsa karşılaştırılmaz
     expect(giftVoucherCheckWaived(LEFKOSA, "2026-11-29", "2026-11-30")).toBe(true);
     expect((await giftVoucherSummaryMatch(fakePrisma({ used: 4750, barcoded: 0, manual: 0 }), LEFKOSA, "2026-11-30")).state).toBe("missing");
