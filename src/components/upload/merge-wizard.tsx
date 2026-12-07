@@ -3,30 +3,14 @@
 import { useEffect, useState } from "react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
-import {
-  Receipt,
-  FileText,
-  Building,
-  Calculator,
-  CalendarRange,
-  Check,
-  ArrowRight,
-  Trash2,
-  Loader2,
-} from "lucide-react";
+import { CalendarRange, Check, ArrowRight, Trash2, Loader2 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { MERGE_DAYS_DEFAULT, mergeLimitMessage } from "@/lib/merge-limits";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { UploadCard } from "./upload-card";
-import { CashAdvanceCard } from "./cash-advance-card";
-import { DailyCashCard } from "./daily-cash-card";
-import { ManualInvoiceCard } from "./manual-invoice-card";
-import { MasrafFaturaCard } from "./masraf-fatura-card";
-import { GiftVoucherCard } from "./gift-voucher-card";
-import { MaviGiftVoucherCard } from "./mavi-gift-voucher-card";
+import { DayCards } from "./day-cards";
 import { UploadList } from "./upload-list";
 import { ReconciliationPanel } from "./reconciliation-panel";
 
@@ -383,54 +367,14 @@ export function MergeWizard({
         ) : null}
       </div>
 
-      {/* Gün kartları (mağaza özeti SADECE son günde) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <UploadCard
-          type="z_report"
-          label="Z Raporu"
-          icon={Calculator}
-          iconBg="bg-cyan-50"
-          iconColor="text-cyan-600"
-          storeId={storeId}
-          date={active.date}
-        />
-        <UploadCard
-          type="pos_slip"
-          label="POS Fişi"
-          icon={Receipt}
-          iconBg="bg-purple-50"
-          iconColor="text-purple-600"
-          storeId={storeId}
-          date={active.date}
-          multiple
-        />
-        {active.isLast ? (
-          <UploadCard
-            type="store_summary"
-            label="Mağaza Özeti (Aralık)"
-            icon={FileText}
-            iconBg="bg-amber-50"
-            iconColor="text-amber-600"
-            storeId={storeId}
-            date={active.date}
-          />
-        ) : null}
-        <UploadCard
-          type="bank_receipt"
-          label="İban Dekontu"
-          icon={Building}
-          iconBg="bg-blue-50"
-          iconColor="text-blue-600"
-          storeId={storeId}
-          date={active.date}
-        />
-        <DailyCashCard storeId={storeId} date={active.date} />
-        <GiftVoucherCard storeId={storeId} date={active.date} />
-        <ManualInvoiceCard storeId={storeId} date={active.date} />
-        <CashAdvanceCard storeId={storeId} date={active.date} />
-        <MasrafFaturaCard storeId={storeId} date={active.date} />
-        <MaviGiftVoucherCard storeId={storeId} date={active.date} />
-      </div>
+      {/* Gün kartları — "Tek Gün" sayfasıyla AYNI liste (mağaza özeti SADECE son günde) */}
+      <DayCards
+        storeId={storeId}
+        date={active.date}
+        isDerimod
+        isMavi={false}
+        storeSummaryLabel={active.isLast ? "Mağaza Özeti (Aralık)" : null}
+      />
 
       {/* Bu güne ait yüklemeler */}
       <UploadList storeId={storeId} date={active.date} />

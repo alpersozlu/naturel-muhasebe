@@ -1,34 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Receipt,
-  FileText,
-  Building,
-  Calculator,
-  ShieldCheck,
-  CalendarRange,
-  CalendarDays,
-  ScrollText,
-} from "lucide-react";
+import { CalendarRange, CalendarDays } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { PageHeader } from "@/components/shared/page-header";
 import {
   UploadSelectors,
   type UploadSelection,
 } from "@/components/upload/upload-selectors";
-import { UploadCard } from "@/components/upload/upload-card";
-import { CashAdvanceCard } from "@/components/upload/cash-advance-card";
-import { CorporatePurchaseCard } from "@/components/upload/corporate-purchase-card";
-import { DailyCashCard } from "@/components/upload/daily-cash-card";
-import { ManualInvoiceCard } from "@/components/upload/manual-invoice-card";
-import { MasrafFaturaCard } from "@/components/upload/masraf-fatura-card";
-import { GiftVoucherCard } from "@/components/upload/gift-voucher-card";
-import { MaviGiftVoucherCard } from "@/components/upload/mavi-gift-voucher-card";
-import { CumulativeMergeCard } from "@/components/upload/cumulative-merge-card";
-import { HotelCardUpload } from "@/components/upload/hotel-card-upload";
-import { PosFaultCard } from "@/components/upload/pos-fault-card";
-import { StaffPayCard } from "@/components/upload/staff-pay-card";
+import { DayCards } from "@/components/upload/day-cards";
 import { UploadList } from "@/components/upload/upload-list";
 import { ReconciliationPanel } from "@/components/upload/reconciliation-panel";
 import { MergeWizard } from "@/components/upload/merge-wizard";
@@ -170,91 +150,13 @@ export default function UploadPage() {
         <MergeWizard storeId={sel.storeId} isAdmin={isAdmin} />
       ) : (
       <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <UploadCard
-          type="z_report"
-          label="Z Raporu"
-          icon={Calculator}
-          iconBg="bg-cyan-50"
-          iconColor="text-cyan-600"
-          storeId={sel.storeId}
-          date={sel.date}
-        />
-        <UploadCard
-          type="pos_slip"
-          label="POS Fişi"
-          icon={Receipt}
-          iconBg="bg-purple-50"
-          iconColor="text-purple-600"
-          storeId={sel.storeId}
-          date={sel.date}
-          multiple
-        />
-        <UploadCard
-          type="store_summary"
-          label="Mağaza Özeti"
-          icon={FileText}
-          iconBg="bg-amber-50"
-          iconColor="text-amber-600"
-          storeId={sel.storeId}
-          date={sel.date}
-        />
-        <UploadCard
-          type="bank_receipt"
-          label="İban Dekontu"
-          icon={Building}
-          iconBg="bg-blue-50"
-          iconColor="text-blue-600"
-          storeId={sel.storeId}
-          date={sel.date}
-        />
-        <UploadCard
-          type="cheque"
-          label="Banka Çeki"
-          icon={ScrollText}
-          iconBg="bg-teal-50"
-          iconColor="text-teal-600"
-          storeId={sel.storeId}
-          date={sel.date}
-          multiple
-        />
-        <DailyCashCard storeId={sel.storeId} date={sel.date} />
-        <GiftVoucherCard storeId={sel.storeId} date={sel.date} />
-        <ManualInvoiceCard storeId={sel.storeId} date={sel.date} />
-        <CashAdvanceCard storeId={sel.storeId} date={sel.date} />
-        {/* Personel Ödemesi — kasadan günlük ücret; kasada nakit çıkışı + Maaşlar'a ödendi */}
-        <StaffPayCard storeId={sel.storeId} date={sel.date} />
-        <CorporatePurchaseCard
-          storeId={sel.storeId}
-          date={sel.date}
-          requireReceipt={isMavi}
-        />
-        {/* Mavi Hediye Çeki — SADECE Derimod mağazaları */}
-        {isDerimod ? (
-          <MaviGiftVoucherCard storeId={sel.storeId} date={sel.date} />
-        ) : null}
-        {/* Otel Anlaşması (Merit %10) — SADECE Derimod: personel kartı fotoğrafı → fiş doğrulaması */}
-        {isDerimod && sel.storeId ? <HotelCardUpload storeId={sel.storeId} date={sel.date} /> : null}
-        <MasrafFaturaCard storeId={sel.storeId} date={sel.date} />
-        {/* Bayi Gün Sonu (SAP) — SADECE Mavi (Derimod NEBIM kullanır, SAP yok) */}
-        {isMavi ? (
-          <UploadCard
-            type="dealer_daily_report"
-            label="Bayi Gün Sonu (SAP)"
-            icon={ShieldCheck}
-            iconBg="bg-indigo-50"
-            iconColor="text-indigo-600"
-            storeId={sel.storeId}
-            date={sel.date}
-          />
-        ) : null}
-        {/* Kasa birleşmesi (kümülatif ya da birlikte kapanış) — SADECE Mavi */}
-        {isMavi && sel.storeId ? (
-          <CumulativeMergeCard storeId={sel.storeId} date={sel.date} onJump={(iso) => setSel({ ...sel, date: iso })} />
-        ) : null}
-        {/* POS Arızası — bankanın POS cihazı bozulunca bildirim; yöneticinin panosuna alarm */}
-        <PosFaultCard storeId={sel.storeId} date={sel.date} />
-      </div>
+      <DayCards
+        storeId={sel.storeId}
+        date={sel.date}
+        isDerimod={isDerimod}
+        isMavi={isMavi}
+        onJump={(iso) => setSel({ ...sel, date: iso })}
+      />
 
       <UploadList storeId={sel.storeId} date={sel.date} />
 
