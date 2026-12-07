@@ -161,6 +161,7 @@ type EntryRow = {
     customer_name: string | null;
     nebim_net: number | null;
     amount_only_ref: string | null;
+    via_gift_recipient?: boolean;
   } | null;
 };
 
@@ -169,7 +170,7 @@ function NebimCheckLine({ n, amount }: { n: NonNullable<EntryRow["nebim"]>; amou
   if (n.status === "match")
     return (
       <div className="mt-1 text-[11px] text-emerald-700">
-        ✓ Nebim&apos;de var: {n.invoice_refs.join(" + ")} · {n.customer_name} · net {TRY_FMT.format(n.nebim_net ?? 0)} ₺
+        ✓ Nebim&apos;de var: {n.invoice_refs.join(" + ")} · {n.customer_name}{n.via_gift_recipient ? " (hediye edilen)" : ""} · net {TRY_FMT.format(n.nebim_net ?? 0)} ₺
       </div>
     );
   if (n.status === "amount_mismatch")
@@ -180,7 +181,7 @@ function NebimCheckLine({ n, amount }: { n: NonNullable<EntryRow["nebim"]>; amou
     );
   return (
     <div className="mt-1 text-[11px] text-rose-700">
-      Nebim&apos;de bu isimde fiş yok{n.amount_only_ref ? ` (aynı tutarda isimsiz fiş: ${n.amount_only_ref})` : ""} — aktarım saatlik; satış girilmediyse ya da ad farklıysa kontrol edin.
+      Nebim&apos;de bu isimde fiş yok{n.amount_only_ref ? ` (aynı tutarda isimsiz fiş: ${n.amount_only_ref})` : ""} — aktarım saatlik; satış girilmediyse ya da ad farklıysa kontrol edin. Satış hediye edilen kişinin adına girildiyse kayda &quot;Hediye Edilen Kişi&quot;yi yazın.
     </div>
   );
 }

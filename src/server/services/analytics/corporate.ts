@@ -18,6 +18,8 @@ export type CorporateEntry = {
   amount: number;
   store_name: string;
   person_name: string;
+  /** hediye edilen kişi (Nebim'de satış onun adına) — yoksa null */
+  gift_recipient_name: string | null;
   is_paid: boolean;
   note: string | null;
 };
@@ -65,6 +67,7 @@ type Row = {
   type: "corporate" | "management";
   company_name: string | null;
   person_name: string;
+  gift_recipient_name: string | null;
   amount_try: { toNumber: () => number };
   is_paid: boolean;
   note: string | null;
@@ -94,6 +97,7 @@ function buildParty(name: string, rows: Row[]): CorporateParty {
         amount: amt,
         store_name: r.store_name,
         person_name: r.person_name,
+        gift_recipient_name: r.gift_recipient_name,
         is_paid: r.is_paid,
         note: r.note,
       });
@@ -145,6 +149,7 @@ export async function corporateSummary(
       type: true,
       company_name: true,
       person_name: true,
+      gift_recipient_name: true,
       amount_try: true,
       is_paid: true,
       note: true,
@@ -157,6 +162,7 @@ export async function corporateSummary(
     type: r.type,
     company_name: r.company_name,
     person_name: r.person_name,
+    gift_recipient_name: r.gift_recipient_name,
     amount_try: r.amount_try,
     is_paid: r.is_paid,
     note: r.note,

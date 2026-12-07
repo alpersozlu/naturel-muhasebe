@@ -776,6 +776,10 @@ model CorporatePurchase {
   company_name String?
   // İsim soyisim — HER ZAMAN zorunlu (kim aldı).
   person_name  String
+  // Hediye edilen kişi (opsiyonel). Alışverişi yönetim yapar ama Nebim'de satış
+  // bu kişinin adına girilir (değişimi kendi kaydıyla yapabilsin diye) →
+  // Nebim fişi bu adla eşleştirilir. Borç/analiz yine person_name üzerinedir.
+  gift_recipient_name String?
 
   amount       Decimal  @db.Decimal(14, 2)
   currency     Currency @default(TRY)

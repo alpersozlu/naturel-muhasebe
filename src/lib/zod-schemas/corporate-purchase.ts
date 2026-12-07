@@ -35,6 +35,9 @@ export const corporatePurchaseFormSchema = z.object({
     .trim()
     .min(1, "İsim soyisim girilmeli (kim aldı)")
     .max(120),
+  // Hediye edilen kişi — opsiyonel. Nebim'de satış bu kişinin adına girildiyse
+  // fiş bu adla eşleştirilir (alışverişi yapan yine person_name).
+  gift_recipient_name: optionalText(120),
   // coerce: input string ("1899.97") de gelse number'a çevrilir —
   // RHF valueAsNumber kırılganlığına bağımlı kalma.
   // Boş bırakılınca coerce NaN üretir; mesajı Türkçeleştir (yoksa
@@ -65,6 +68,12 @@ export const corporatePurchaseIdSchema = z.object({ id: z.string().uuid() });
 export const corporatePurchaseSetPaidSchema = z.object({
   id: z.string().uuid(),
   is_paid: z.boolean(),
+});
+
+export const corporatePurchaseSetGiftRecipientSchema = z.object({
+  id: z.string().uuid(),
+  // boş / null = hediye kaydını kaldır
+  gift_recipient_name: z.string().trim().max(120).nullable(),
 });
 
 export const corporatePurchasesForStoreDateSchema = z.object({

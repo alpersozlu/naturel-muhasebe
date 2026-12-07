@@ -9,6 +9,11 @@
  * kesilen fişlerin NET toplamıyla (matrah + KDV = fiilen ödenen) karşılaştırılır.
  * Ölçüldü 15.10.2026 Lefkoşa: Mert Ersözlü 36.500 = 1-R-7-94725 (26.000) +
  * 1-R-7-94730 (10.500); 12.10 Mine Ersözlü 12.692 = 1-R-7-94587 (12.691,98).
+ *
+ * Hediye (sahibi, 07.12.2026): alışverişi yönetim yapar ama Nebim'de satış hediye
+ * edilen kişinin adına girilir (değişimi kendi kaydıyla yapabilsin diye). Kayıtta
+ * "hediye edilen kişi" yazılıysa fiş ÖNCE o adla aranır. Ölçüldü 06.12.2026
+ * Lefkoşa: Mert Ersözlü 10.000 → 1-R-7-97781 ILGIM ÖZTÜRK 9.999,99.
  */
 import type { PrismaClient } from "@prisma/client";
 import { nameSimilarity } from "@/server/services/merit/cards";
@@ -23,6 +28,8 @@ export type CorporateNebimCheck = {
   nebim_net: number | null;
   /** bu tutarda isimsiz tek fiş bulunduysa (isim tutmadı ama tutar birebir) */
   amount_only_ref: string | null;
+  /** fiş hediye edilen kişinin adıyla bulunduysa true */
+  via_gift_recipient?: boolean;
 };
 
 export type NebimInvoiceNet = { invoice_ref: string; customer_name: string | null; net: number; date: string };
@@ -32,9 +39,25 @@ const TOL = 1; // ₺ — kuruş yuvarlaması (12.691,98 ↔ 12.692)
 
 /** Saf eşleştirme — test edilir. */
 export function matchCorporateToInvoices(
-  purchase: { person_name: string; company_name: string | null; amount_try: number },
+  purchase: { person_name: string; company_name: string | null; amount_try: number; gift_recipient_name?: string | null },
   invoices: NebimInvoiceNet[]
 ): CorporateNebimCheck {
+  // Hediye edilen kişi yazılıysa önce onun fişlerine bak: tutar tutuyorsa iş bitti.
+  // (Aynı gün alışverişi yapanın kendi adına başka fişi de olabilir — karışmasın.)
+  const recipient = purchase.gift_recipient_name?.trim();
+  if (recipient && recipient.length > 1) {
+    const byGift = invoices.filter((i) => nameSimilarity(recipient, i.customer_name) >= 0.8);
+    if (byGift.length > 0) {
+      const customer = byGift[0]!.customer_name;
+      const total = r2(byGift.reduce((s, i) => s + i.net, 0));
+      const pick = Math.abs(total - purchase.amount_try) <= TOL ? byGift : findSubset(byGift, purchase.amount_try);
+      if (pick) return { status: "match", invoice_refs: pick.map((i) => i.invoice_ref), customer_name: customer, nebim_net: r2(pick.reduce((s, i) => s + i.net, 0)), amount_only_ref: null, via_gift_recipient: true };
+      // hediye edilenin fişi var ama tutar tutmuyor → alışverişi yapanın adına da bak; o da tutmazsa bunu bildir
+      const own = matchCorporateToInvoices({ ...purchase, gift_recipient_name: null }, invoices);
+      if (own.status === "match") return own;
+      return { status: "amount_mismatch", invoice_refs: byGift.map((i) => i.invoice_ref), customer_name: customer, nebim_net: total, amount_only_ref: null, via_gift_recipient: true };
+    }
+  }
   const names = [purchase.person_name, purchase.company_name].filter((n): n is string => !!n && n.trim().length > 1);
   const byName = invoices.filter((i) => names.some((n) => nameSimilarity(n, i.customer_name) >= 0.8));
   if (byName.length > 0) {

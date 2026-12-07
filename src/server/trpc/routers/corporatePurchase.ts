@@ -6,6 +6,7 @@ import {
   corporatePurchaseCreateSchema,
   corporatePurchaseIdSchema,
   corporatePurchaseSetPaidSchema,
+  corporatePurchaseSetGiftRecipientSchema,
   corporatePurchasesForStoreDateSchema,
 } from "@/lib/zod-schemas/corporate-purchase";
 import { assertCanAccessStore } from "@/lib/auth/permissions";
@@ -102,6 +103,7 @@ export const corporatePurchaseRouter = router({
           company_name:
             input.type === "corporate" ? input.company_name ?? null : null,
           person_name: input.person_name,
+          gift_recipient_name: input.gift_recipient_name ?? null,
           amount: input.amount,
           currency: input.currency,
           amount_try,
@@ -127,6 +129,25 @@ export const corporatePurchaseRouter = router({
       return ctx.prisma.corporatePurchase.update({
         where: { id: input.id },
         data: { is_paid: input.is_paid },
+      });
+    }),
+
+  /** Hediye edilen kişiyi sonradan yaz / kaldır (Nebim fişi bu adla eşleşir). */
+  setGiftRecipient: protectedProcedure
+    .input(corporatePurchaseSetGiftRecipientSchema)
+    .mutation(async ({ ctx, input }) => {
+      const row = await ctx.prisma.corporatePurchase.findUnique({
+        where: { id: input.id },
+        include: { daily_record: true },
+      });
+      if (!row) throw new TRPCError({ code: "NOT_FOUND" });
+      await assertCanAccessStore(ctx.user, row.daily_record.store_id);
+      if (row.daily_record.status === "locked" && ctx.user.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Gün kilitli, yalnızca admin değiştirebilir" });
+      }
+      return ctx.prisma.corporatePurchase.update({
+        where: { id: input.id },
+        data: { gift_recipient_name: input.gift_recipient_name?.trim() || null },
       });
     }),
 

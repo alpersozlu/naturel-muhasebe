@@ -218,6 +218,9 @@ function PartyCard({
                         <StoreIcon className="h-3 w-3" />
                         {e.store_name}
                       </span>
+                      {e.gift_recipient_name ? (
+                        <div className="text-[11px]">hediye: {e.gift_recipient_name}</div>
+                      ) : null}
                     </td>
                     <td className="py-2 px-3 text-center">
                       <button

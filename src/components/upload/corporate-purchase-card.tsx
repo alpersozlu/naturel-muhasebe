@@ -135,6 +135,7 @@ export function CorporatePurchaseCard({
         type: "management",
         company_name: "",
         person_name: "",
+        gift_recipient_name: "",
         amount: 0,
         currency: "TRY",
         is_paid: false,
@@ -166,6 +167,7 @@ export function CorporatePurchaseCard({
       type: "management",
       company_name: "",
       person_name: "",
+      gift_recipient_name: "",
       amount: 0,
       currency: "TRY",
       is_paid: false,
@@ -294,6 +296,24 @@ export function CorporatePurchaseCard({
               </p>
             ) : null}
           </div>
+
+          {/* Hediye edilen kişi — yalnız Derimod (Nebim fişi bu adla eşleşir) */}
+          {!requireReceipt ? (
+            <div>
+              <Label htmlFor="gift_recipient_name" className="text-xs">
+                Hediye Edilen Kişi (opsiyonel)
+              </Label>
+              <Input
+                id="gift_recipient_name"
+                placeholder="Hediye değilse boş bırak"
+                disabled={disabled}
+                {...register("gift_recipient_name")}
+              />
+              <p className="text-xs text-muted-foreground mt-1 leading-snug">
+                Nebim&apos;de satış bu kişinin adına girildiyse yaz — fiş bu adla eşleşir.
+              </p>
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -454,7 +474,8 @@ export function CorporatePurchaseCard({
                   </div>
                   <div className="text-muted-foreground truncate">
                     {r.company_name ? `${r.company_name} — ` : ""}
-                    {r.person_name} ·{" "}
+                    {r.person_name}
+                    {r.gift_recipient_name ? ` → hediye: ${r.gift_recipient_name}` : ""} ·{" "}
                     {formatDistanceToNow(r.created_at, { addSuffix: true, locale: tr })}
                   </div>
                 </div>
