@@ -27,6 +27,7 @@ import {
   PERFUME_PREMIUM_PER_UNIT,
   TOP_SELLER_PREMIUM,
   bracketFor,
+  nextBracketFor,
   type CommissionProfile,
 } from "./rules";
 
@@ -118,10 +119,26 @@ export type CommissionCalc = {
   rate: number | null; // tek oranlı profiller
   rate_nd: number | null; // Mavi asistan
   rate_denim: number | null;
+  /**
+   * Bir üst dilim ve oraya çıkmak için EKSİK kalan ciro (hesaba esas cirodan:
+   * asistanda kendi, müdürde mağaza). En üst dilimde, hedef yokken ya da prim
+   * elle girilmişken null. Yalnız bilgi — hesabı değiştirmez.
+   */
+  next: CommissionNext | null;
   computed: number;
   final: number;
   overridden: boolean;
   explanation: string[];
+};
+
+export type CommissionNext = {
+  /** Üst dilimin alt sınırı (1 = %100) */
+  min: number;
+  rate: number | null;
+  rate_nd: number | null;
+  rate_denim: number | null;
+  /** O sınıra ulaşmak için gereken ek ciro (kuruşa YUKARI yuvarlı) */
+  missing: number;
 };
 
 export type AnnotatedEntry = EntryLike & { counted: boolean; counted_note: string | null };
@@ -238,6 +255,7 @@ export function computeCommission(line: LineInput, store: StoreMonthInput): Comm
     rate: null,
     rate_nd: null,
     rate_denim: null,
+    next: null,
     computed: 0,
     final: 0,
     overridden: false,
@@ -287,6 +305,8 @@ export function computeCommission(line: LineInput, store: StoreMonthInput): Comm
     const b = bracketFor(MAVI_ASISTAN_TABLE, a);
     base.rate_nd = b.nd;
     base.rate_denim = b.denim;
+    const n = nextBracketFor(MAVI_ASISTAN_TABLE, a);
+    if (n) base.next = nextStep(base, n.min, { rate_nd: n.nd, rate_denim: n.denim });
     if (!ownSplit && own > 0) {
       // Denim ayrımı yoksa tamamı denim dışı sayılır (düşük oran) — uyarı düşer.
       base.computed = own * b.nd;
@@ -301,6 +321,8 @@ export function computeCommission(line: LineInput, store: StoreMonthInput): Comm
     const b = bracketFor(MAVI_MUDUR_TABLE, a);
     const rate = p === "mavi_vice" ? b.rate * MAVI_VICE_FACTOR : b.rate;
     base.rate = rate;
+    const n = nextBracketFor(MAVI_MUDUR_TABLE, a);
+    if (n) base.next = nextStep(base, n.min, { rate: p === "mavi_vice" ? n.rate * MAVI_VICE_FACTOR : n.rate });
     base.computed = base.basis * rate;
     ex.push(
       p === "mavi_vice"
@@ -310,19 +332,45 @@ export function computeCommission(line: LineInput, store: StoreMonthInput): Comm
   } else if (p === "deri_asistan") {
     const b = bracketFor(DERI_ASISTAN_TABLE, a);
     base.rate = b.rate;
+    const n = nextBracketFor(DERI_ASISTAN_TABLE, a);
+    if (n) base.next = nextStep(base, n.min, { rate: n.rate });
     base.computed = base.basis * b.rate;
     ex.push(`Oran ${fmtRate(b.rate)} · ${fmtTRY(base.basis)} × ${fmtRate(b.rate)} = ${fmtTRY(base.computed)}`);
   } else if (p === "deri_mudur") {
     const b = bracketFor(DERI_MUDUR_TABLE, a);
     base.rate = b.rate;
+    const n = nextBracketFor(DERI_MUDUR_TABLE, a);
+    if (n) base.next = nextStep(base, n.min, { rate: n.rate });
     base.computed = base.basis * b.rate;
     ex.push(`Müdür oranı ${fmtRate(b.rate)} · ${fmtTRY(base.basis)} × ${fmtRate(b.rate)} = ${fmtTRY(base.computed)}`);
+  }
+  if (base.next && line.commission_override == null) {
+    const r =
+      base.next.rate != null
+        ? fmtRate(base.next.rate)
+        : `ND ${fmtRate(base.next.rate_nd ?? 0)} / denim ${fmtRate(base.next.rate_denim ?? 0)}`;
+    ex.push(
+      `Bir üst dilim ${fmtPct(base.next.min)} → ${r} · ${base.basis_label.toLocaleLowerCase("tr")} ${fmtTRY(base.next.missing)} daha gerekirdi.`
+    );
   }
   return finish(base, line);
 }
 
+/** Üst dilime kalan ciro: sınır × hedef − ciro. Hedef yoksa ya da ciro zaten o sınırı geçmişse (ÖZEL ile aşağı çekilmiş) null. */
+function nextStep(
+  c: CommissionCalc,
+  min: number,
+  rates: { rate?: number; rate_nd?: number; rate_denim?: number }
+): CommissionNext | null {
+  if (!c.target || c.target <= 0) return null;
+  const missing = Math.ceil((min * c.target - c.basis) * 100 - 1e-6) / 100;
+  if (missing <= 0) return null;
+  return { min, rate: rates.rate ?? null, rate_nd: rates.rate_nd ?? null, rate_denim: rates.rate_denim ?? null, missing };
+}
+
 function finish(c: CommissionCalc, line: LineInput): CommissionCalc {
   if (line.commission_override != null) {
+    c.next = null;
     c.overridden = true;
     c.final = line.commission_override;
     c.explanation.push(

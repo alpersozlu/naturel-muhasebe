@@ -12,7 +12,7 @@ import { CARRY_FORWARD_CATEGORY, isOvertimeOnlyPosition } from "@/server/service
 import type { KolayikMonth } from "@/server/services/kolayik/payroll-sync";
 import { pendingFor, type PendingPerf } from "@/lib/payroll-pending";
 import type { BatchChoice } from "../batch-dialog";
-import { hoursTr, money, pct } from "../format";
+import { hoursTr, money, pct, rate } from "../format";
 import { overtimeApplyDecision } from "../overtime-apply";
 import { IkPanel } from "../ik-panel";
 import { KolayikPanel } from "../kolayik-panel";
@@ -320,15 +320,16 @@ function StoreExtras({
     >
       {lines.length ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] table-fixed text-sm">
+          <table className="w-full min-w-[1060px] table-fixed text-sm">
             <thead>
               <tr>
                 <th className={TH}>Çalışan</th>
-                <th className={cn(TH, "w-[13%]")}>Mesai</th>
-                <th className={cn(TH, "w-[13%]")}>Satış primi</th>
-                <th className={cn(TH, "w-[13%]")}>Diğer primler</th>
-                <th className={cn(TH, "w-[13%]")}>Ekleme · kesinti</th>
-                <th className={cn(TH, "w-[13%]")}>Ödeme 2</th>
+                <th className={cn(TH, "w-[12%]")}>Mesai</th>
+                <th className={cn(TH, "w-[12%]")}>Satış primi</th>
+                <th className={cn(TH, "w-[19%]")}>Oran</th>
+                <th className={cn(TH, "w-[12%]")}>Diğer primler</th>
+                <th className={cn(TH, "w-[12%]")}>Ekleme · kesinti</th>
+                <th className={cn(TH, "w-[12%]")}>Ödeme 2</th>
                 <th className={cn(TH, "w-10")}>
                   <span className="sr-only">Aç</span>
                 </th>
@@ -346,6 +347,23 @@ function StoreExtras({
   );
 }
 
+/**
+ * Kişinin aldığı oran: tek oranlı profilde "%1,00"; Mavi asistanda "ND %0,40 · denim %1,40".
+ * Altındaki "üst orana 29.103,00" = bir üst dilime çıkmak için eksik kalan ciro
+ * (asistanda kendi cirosu, müdür / müdür yardımcısında mağaza cirosu). Üst
+ * dilimin oranı ve başarı sınırı kişi panelindeki "Prim hesabı"nda yazar —
+ * tablo kalabalıklaşmasın diye burada yalnız tutar durur (sahibi, 07.12.2026).
+ */
+function RateText({ r }: { r: { rate: number | null; rate_nd: number | null; rate_denim: number | null } }) {
+  if (r.rate != null) return <>{rate(r.rate)}</>;
+  if (r.rate_nd == null || r.rate_denim == null) return null;
+  return (
+    <>
+      <span className="text-muted-foreground">ND</span> {rate(r.rate_nd)} <span className="text-muted-foreground">· denim</span> {rate(r.rate_denim)}
+    </>
+  );
+}
+
 function ExtrasRow({ l, ot, onOpen }: { l: ComputedLine; ot: Overtime | undefined; onOpen: () => void }) {
   const c = l.calc;
   const warn = c.flags.filter((f) => f.level !== "info");
@@ -354,6 +372,8 @@ function ExtrasRow({ l, ot, onOpen }: { l: ComputedLine; ot: Overtime | undefine
   const carried = c.entries.some((e) => e.counted && e.category === CARRY_FORWARD_CATEGORY);
   const otDiff = ot && !l.paid_by_day ? overtimeApplyDecision(ot, l.overtime_hours) : null;
   const depo = isOvertimeOnlyPosition(l.position);
+  // Oran yalnız prim o orandan HESAPLANMIŞSA gösterilir (elle girilen primde oran anlamsızdır).
+  const hasRate = c.commission.final > 0.005 && !c.commission.overridden && (c.commission.rate != null || c.commission.rate_nd != null);
   return (
     <tr className={ROW} tabIndex={0} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
       <td className={TD}>
@@ -389,6 +409,16 @@ function ExtrasRow({ l, ot, onOpen }: { l: ComputedLine; ot: Overtime | undefine
           </>
         ) : (
           <span className="text-amber-800">{c.commission.basis > 0 ? (c.commission.target ? "0,00" : "hedef bekliyor") : "ciro bekliyor"}</span>
+        )}
+      </td>
+      <td className={TD}>
+        {hasRate ? (
+          <>
+            <RateText r={c.commission} />
+            {c.commission.next ? <div className="text-sm text-muted-foreground">üst orana {money(c.commission.next.missing)}</div> : null}
+          </>
+        ) : (
+          <Dash />
         )}
       </td>
       <td className={TD}>

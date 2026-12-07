@@ -159,6 +159,12 @@ export function bracketFor<T extends { min: number }>(table: readonly T[], achie
   return hit;
 }
 
+/** Bir üst dilim: alt sınırı başarı oranının ÜSTÜNDE kalan ilk satır; en üst dilimdeyse null. */
+export function nextBracketFor<T extends { min: number }>(table: readonly T[], achievement: number): T | null {
+  for (const b of table) if (b.min - 1e-9 > achievement) return b;
+  return null;
+}
+
 export const COMMISSION_PROFILES = [
   "mavi_asistan",
   "mavi_mudur",
