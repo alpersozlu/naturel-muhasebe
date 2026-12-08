@@ -320,16 +320,17 @@ function StoreExtras({
     >
       {lines.length ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1060px] table-fixed text-sm">
+          <table className="w-full min-w-[1240px] table-fixed text-sm">
             <thead>
               <tr>
                 <th className={TH}>Çalışan</th>
-                <th className={cn(TH, "w-[12%]")}>Mesai</th>
-                <th className={cn(TH, "w-[12%]")}>Satış primi</th>
-                <th className={cn(TH, "w-[19%]")}>Oran</th>
-                <th className={cn(TH, "w-[12%]")}>Diğer primler</th>
-                <th className={cn(TH, "w-[12%]")}>Ekleme · kesinti</th>
-                <th className={cn(TH, "w-[12%]")}>Ödeme 2</th>
+                <th className={cn(TH, "w-[9%]")}>Mesai</th>
+                <th className={cn(TH, "w-[14%]")}>Ciro</th>
+                <th className={cn(TH, "w-[10%]")}>Satış primi</th>
+                <th className={cn(TH, "w-[14%]")}>Oran</th>
+                <th className={cn(TH, "w-[13%]")}>Diğer primler</th>
+                <th className={cn(TH, "w-[11%]")}>Ekleme · kesinti</th>
+                <th className={cn(TH, "w-[11%]")}>Ödeme 2</th>
                 <th className={cn(TH, "w-10")}>
                   <span className="sr-only">Aç</span>
                 </th>
@@ -374,6 +375,10 @@ function ExtrasRow({ l, ot, onOpen }: { l: ComputedLine; ot: Overtime | undefine
   const depo = isOvertimeOnlyPosition(l.position);
   // Oran yalnız prim o orandan HESAPLANMIŞSA gösterilir (elle girilen primde oran anlamsızdır).
   const hasRate = c.commission.final > 0.005 && !c.commission.overridden && (c.commission.rate != null || c.commission.rate_nd != null);
+  // Primin hesaplandığı ciro: asistanda kendi cirosu (altında kişisel hedefi),
+  // müdür / müdür yardımcısında mağaza cirosu (hedefi mağaza başlığında yazar).
+  const hasBasis = l.commission_profile !== "none" && c.commission.basis > 0.005;
+  const storeBased = l.commission_profile === "mavi_mudur" || l.commission_profile === "mavi_vice" || l.commission_profile === "deri_mudur";
   return (
     <tr className={ROW} tabIndex={0} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
       <td className={TD}>
@@ -395,6 +400,16 @@ function ExtrasRow({ l, ot, onOpen }: { l: ComputedLine; ot: Overtime | undefine
           <Dash />
         )}
         {otDiff?.mode === "apply" && ot && (ot.approved_hours > 0 || l.overtime_hours > 0) ? <div className="text-sm text-sky-800">Kolay İK {hoursTr(ot.approved_hours)} saat</div> : null}
+      </td>
+      <td className={TD}>
+        {hasBasis ? (
+          <>
+            <span className="font-medium">{money(c.commission.basis)}</span>
+            <div className="text-sm text-muted-foreground">{storeBased ? "mağaza cirosu" : c.commission.target ? `hedef ${money(c.commission.target)}` : ""}</div>
+          </>
+        ) : (
+          <Dash />
+        )}
       </td>
       <td className={TD}>
         {l.commission_profile === "none" ? (
