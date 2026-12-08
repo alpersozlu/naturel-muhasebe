@@ -82,4 +82,10 @@ describe("günle ödenen personel", () => {
     expect(workedDaysInPeriod(2026, 10, null, null)).toBeNull();
     expect(dayPaidBase(70893, 24)).toBe(65439.6);
   });
+
+  it("dönemden sonra işe giren / dönemden önce ayrılan o ay 0 gün çalışmıştır", () => {
+    expect(workedDaysInPeriod(2026, 11, "2026-12-03", null)).toBe(0); // 3 Aralık girişi Kasım'da 24 gün sayılmaz
+    expect(workedDaysInPeriod(2026, 12, "2026-11-03", "2026-11-23")).toBe(0); // 23 Kasım'da ayrılan Aralık'ta yok
+    expect(workedDaysInPeriod(2026, 12, "2026-12-03", null)).toBe(25); // kendi ayında değişmedi
+  });
 });

@@ -419,10 +419,16 @@ export async function ensurePeriod(prisma: PrismaClient, year: number, month: nu
 export async function ensureLines(prisma: PrismaClient, periodId: string): Promise<number> {
   const period = await prisma.payrollPeriod.findUniqueOrThrow({ where: { id: periodId } });
   const periodStart = new Date(Date.UTC(period.year, period.month - 1, 1));
+  const periodEnd = new Date(Date.UTC(period.year, period.month, 0));
+  // Dönem bittikten SONRA işe giren kişiye o ayda satır açılmaz (08.12.2026: 3 Aralık'ta
+  // başlayan kişiye Kasım'da "3–30 Kasım, 24 gün" satırı açılmıştı).
   const employees = await prisma.payrollEmployee.findMany({
     where: {
       deleted_at: null,
-      OR: [{ status: { in: ["active", "inactive"] } }, { status: "left", end_date: { gte: periodStart } }],
+      AND: [
+        { OR: [{ status: { in: ["active", "inactive"] } }, { status: "left", end_date: { gte: periodStart } }] },
+        { OR: [{ start_date: null }, { start_date: { lte: periodEnd } }] },
+      ],
     },
   });
   const existing = new Set(
@@ -442,6 +448,10 @@ export async function ensureLines(prisma: PrismaClient, periodId: string): Promi
         entries: { none: {} },
         employee: { status: "left", OR: [{ end_date: null }, { end_date: { lt: periodStart } }] },
       },
+    });
+    // Aynı temizlik, o aydan sonra işe girenin boş satırı için.
+    await prisma.payrollLine.deleteMany({
+      where: { period_id: periodId, entries: { none: {} }, employee: { start_date: { gt: periodEnd } } },
     });
   }
   if (missing.length > 0) {

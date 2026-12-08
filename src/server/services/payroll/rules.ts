@@ -42,6 +42,9 @@ export function workedDaysInPeriod(year: number, month: number, start: string | 
   const mm = String(month).padStart(2, "0");
   const first = `${year}-${mm}-01`;
   const lastIso = `${year}-${mm}-${String(last).padStart(2, "0")}`;
+  // Dönem bittikten sonra işe giren ya da dönem başlamadan ayrılan o ay hiç çalışmamıştır.
+  // (Yalnız günün rakamına bakılırsa 3 Aralık girişi Kasım'da "3–30 Kasım" sayılıyordu.)
+  if ((start && start > lastIso) || (end && end < first)) return 0;
   const s = start && start > first ? start : null;
   const e = end && end < lastIso ? end : null;
   if (!s && !e) return null;
