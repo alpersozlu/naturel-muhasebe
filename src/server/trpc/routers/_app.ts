@@ -19,6 +19,7 @@ import { budgetRouter } from "./budget";
 import { mergeGroupRouter } from "./mergeGroup";
 import { nebimSalesRouter } from "./nebimSales";
 import { meritRouter } from "./merit";
+import { staffShoppingRouter } from "./staffShopping";
 import { peopleCountRouter } from "./peopleCount";
 import { payrollRouter } from "./payroll";
 import { posFaultRouter } from "./posFault";
@@ -58,6 +59,7 @@ export const appRouter = router({
   mergeGroup: mergeGroupRouter,
   nebimSales: nebimSalesRouter,
   merit: meritRouter,
+  staffShopping: staffShoppingRouter,
   peopleCount: peopleCountRouter,
   payroll: payrollRouter,
   posFault: posFaultRouter,

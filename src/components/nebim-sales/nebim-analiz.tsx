@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { NebimScorecard } from "./nebim-scorecard";
 import { NebimKrediCeki } from "./nebim-kredi-ceki";
 import { NebimMerit } from "./nebim-merit";
+import { NebimPersonel } from "./nebim-personel";
 import type { NebimSalesSelection } from "./nebim-filters";
 
 const TRY = new Intl.NumberFormat("tr-TR", {
@@ -107,6 +108,11 @@ export function NebimAnaliz({
         <NebimMerit filters={filters} />
       </section>
 
+      {/* Personel Alışveriş — şirket personelinin alışverişleri ve %44 personel indirimi denetimi */}
+      <section id={SECTION_IDS.personel} className={SECTION_ANCHOR}>
+        <NebimPersonel />
+      </section>
+
       {/* Outlet Geliri (ay × mağaza) + kural-dışı outlet satışları */}
       {hasOutlet && outlet.data ? (
         <section id={SECTION_IDS.outlet} className={`${SECTION_ANCHOR} space-y-6`}>
@@ -137,6 +143,7 @@ const SECTION_IDS = {
   indirim: "analiz-indirim",
   kredi: "analiz-kredi",
   merit: "analiz-merit",
+  personel: "analiz-personel",
   outlet: "analiz-outlet",
   calisan: "analiz-calisan",
 } as const;
@@ -158,6 +165,7 @@ function SectionNav({
         { id: SECTION_IDS.indirim, label: "İndirim" },
         { id: SECTION_IDS.kredi, label: "Kredi Çeki" },
         { id: SECTION_IDS.merit, label: "Otel %10" },
+        { id: SECTION_IDS.personel, label: "Personel %44" },
         ...(hasOutlet ? [{ id: SECTION_IDS.outlet, label: "Outlet" }] : []),
         ...(hasStaff ? [{ id: SECTION_IDS.calisan, label: "Çalışan KPI" }] : []),
       ] as const,
