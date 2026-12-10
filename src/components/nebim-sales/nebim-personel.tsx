@@ -190,7 +190,7 @@ export function NebimPersonel() {
           <div>
             <h3 className="text-base font-semibold tracking-tight">Personel Alışveriş</h3>
             <p className="mt-0.5 text-[13px] text-muted-foreground">
-              Personel indirimi etiketten {pct(data.rate)} · outlet ve Blink hariç · yalnız kadrodaki personele.{" "}
+              Personel indirimi etiketten {pct(data.rate)} · outlet ve Blink hariç · yalnız kadrodaki personele ve yönetime.{" "}
               {campaignStores.length === 0
                 ? "Nebim PERSONEL kampanyası henüz hiçbir fişte görünmedi; fişler elle iskontoyla."
                 : `Nebim kampanyası: ${campaignStores.map(([code, d]) => `${data.stores.find((s) => s.code === code)?.name ?? code} ${dmy(d)}`).join(" · ")} tarihinden beri.`}

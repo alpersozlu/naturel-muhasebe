@@ -20,6 +20,10 @@
  * Personel = Maaşlar kartları (PayrollEmployee, Mavi + Derimod — Mavi personeli de
  * Derimod'dan %44 ile alır). Kişi fişe kendi perakende müşteri kartıyla geçer;
  * eşleşme müşteri adı ↔ kart adı / Nebim adı / takma adlar (kelime kelime, tam).
+ *
+ * YÖNETİM (sahibi, 10.12.2026): yönetim indirimi de %44'tür. Yönetim Maaşlar'da kart
+ * taşımaz; `STAFF_MANAGEMENT` listesindekiler kadroda sayılır (mağazası "Yönetim")
+ * ve fişleri personelle aynı kuralla denetlenir.
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { normalizeName } from "@/server/services/merit/cards";
@@ -40,6 +44,10 @@ const OLD_SEASON_MAX_LABEL = 3999.99;
 const CAMPAIGN_WINDOW_DAYS = 60;
 
 export const STAFF_STORES: Record<string, string> = { S01: "Lefkoşa", S02: "Mağusa", S03: "Girne" };
+
+/** Yönetim: Maaşlar kartı yoktur, indirim hakkı personelle aynıdır (%44) — sahibi, 10.12.2026. */
+export const STAFF_MANAGEMENT: readonly string[] = ["Alp Ersözlü", "Mine Ersözlü", "Sait Ersözlü", "Mert Ersözlü"];
+export const STAFF_MANAGEMENT_LABEL = "Yönetim";
 
 /**
  * Yönetimin kendi yaptığı, personel indirimi OLMAYAN elle işlemler: notunda "%44" geçtiği için
@@ -357,9 +365,22 @@ export async function buildStaffShopping(prisma: PrismaClient, filter: { store_i
   ]);
   const outletBarcodes = new Set(stock.map((s) => s.barcode));
 
+  // yönetim: Maaşlar kartı yok, kadroda sayılır (gerçek kartlardan SONRA denenir)
+  const management: Emp[] = STAFF_MANAGEMENT.map((name) => ({
+    id: `yonetim:${normalizeName(name)}`,
+    full_name: name,
+    nebim_name: null,
+    aliases: [],
+    position: "",
+    status: "active",
+    end_date: null,
+    store: { name: STAFF_MANAGEMENT_LABEL },
+  }));
+
   // müşteri kartı → personel (aktif kart, ayrılmış karta tercih edilir)
   const order = [...emps]
     .sort((a, b) => Number(a.status !== "active") - Number(b.status !== "active"))
+    .concat(management)
     .map((e) => ({ e, tokens: [e.full_name, e.nebim_name, ...(e.aliases ?? [])].map(nameTokens) }));
   const firstWords = new Set(order.flatMap((o) => o.tokens.flat()));
   const cardOwner = new Map<string, Emp>();

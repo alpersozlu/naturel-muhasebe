@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditStaffInvoice, isStaffCampaign, isStaffNote, joinNotes, staffExcludedReason, staffNameMatches, type ScopeContext } from "@/server/services/staff-shopping/check";
+import { STAFF_MANAGEMENT, auditStaffInvoice, isStaffCampaign, isStaffNote, joinNotes, staffExcludedReason, staffNameMatches, type ScopeContext } from "@/server/services/staff-shopping/check";
 
 const ctx = (sold = false, barcodes: string[] = []): ScopeContext => ({ outletBarcodes: new Set(barcodes), soldWithCampaign: () => sold });
 
@@ -18,6 +18,12 @@ describe("personel alışveriş — ad eşleşmesi", () => {
     expect(staffNameMatches(["Hakan Kokur"], "HASAN KOKUR")).toBe(false);
     expect(staffNameMatches(["Meryem Aslan", "Meryem"], "MERYEM GÜL")).toBe(false);
     expect(staffNameMatches(["Elçin"], "ELÇİN ARSLAN")).toBe(false);
+  });
+  it("yönetim kartları yönetim listesiyle eşleşir, soyadı tutan başkası eşleşmez", () => {
+    for (const card of ["ALP ERSÖZLÜ", "MİNE ERSÖZLÜ", "SAİT ERSÖZLÜ", "MERT ERSÖZLÜ"]) {
+      expect(STAFF_MANAGEMENT.some((n) => staffNameMatches([n], card))).toBe(true);
+    }
+    expect(STAFF_MANAGEMENT.some((n) => staffNameMatches([n], "AYŞE ERSÖZLÜ"))).toBe(false);
   });
 });
 
