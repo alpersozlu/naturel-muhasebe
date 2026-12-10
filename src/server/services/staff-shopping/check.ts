@@ -41,6 +41,13 @@ const CAMPAIGN_WINDOW_DAYS = 60;
 
 export const STAFF_STORES: Record<string, string> = { S01: "Lefkoşa", S02: "Mağusa", S03: "Girne" };
 
+/**
+ * Yönetimin kendi yaptığı, personel indirimi OLMAYAN elle işlemler: notunda "%44" geçtiği için
+ * aday görünür ama personel alışverişi değildir, bölüme hiç girmez.
+ *  - 1-R-7-97983 (Girne 09.12.2026, Fatma Gürbüz): tutar 8.000,00'e yuvarlandı — yönetim (Alp, 10.12.2026).
+ */
+export const STAFF_NOT_STAFF_INVOICES: ReadonlySet<string> = new Set(["1-R-7-97983"]);
+
 export type StaffStatus =
   /** %44 doğru uygulanmış */
   | "ok"
@@ -377,7 +384,7 @@ export async function buildStaffShopping(prisma: PrismaClient, filter: { store_i
     select: { invoice_ref: true },
     distinct: ["invoice_ref"],
   });
-  const refs = hits.map((h) => h.invoice_ref);
+  const refs = hits.map((h) => h.invoice_ref).filter((r) => !STAFF_NOT_STAFF_INVOICES.has(r));
 
   const select = {
     invoice_ref: true,
