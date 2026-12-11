@@ -54,6 +54,7 @@ import {
   isPayrollCashCategory,
   syncCashAdvancesForPeriod,
   addCashPrimToLine,
+  isCashAward,
 } from "@/server/services/payroll/cash-link";
 import { cashVarianceSummary } from "@/server/services/analytics/cash-variance";
 import { IK_REF_PREFIX, ikAdvanceRequests, ikPayrollItems } from "@/server/services/payroll/ik-items";
@@ -1290,7 +1291,7 @@ export const payrollRouter = router({
           created_by_name: ctx.user.full_name ?? ctx.user.email,
         },
       });
-      if (a.category === "bonus" && a.pay_kind === "prim") {
+      if (isCashAward(a)) {
         await addCashPrimToLine(ctx.prisma, line.id, a, a.daily_record.date);
       }
       return entry;

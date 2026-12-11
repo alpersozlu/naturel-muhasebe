@@ -81,6 +81,12 @@ export type LineInput = {
   status: "active" | "inactive" | "left";
 };
 
+/**
+ * Kasadan ödenen PRİM kaydının referansı (cash-link.ts yazar). Prim henüz
+ * hesaplanmadan kasadan ödendiyse bu ön ödeme maaşı küçültmez (11.12.2026).
+ */
+export const CASH_PRIM_REFERENCE = "DocuFlow kasa primi";
+
 export type StoreMonthInput = {
   revenue: number | null;
   target: number | null;
@@ -95,6 +101,7 @@ export type Flag = {
     | "near_zero"
     | "overpaid"
     | "carry_excess"
+    | "prim_prepaid"
     | "missing_target"
     | "no_revenue"
     | "special"
@@ -430,12 +437,21 @@ export function computeLine(line: LineInput, store: StoreMonthInput, entries: En
   // Günle ödenende baz 0'dır; gün ücreti onun maaşıdır ve Ödeme 1'de ödenir.
   const salary = line.base_salary + dayPay;
   const p1raw = salary + additions - deductions - (paid - payment2Paid);
-  const payment1 = Math.max(0, Math.min(p1raw, net));
-  const payment2 = Math.max(0, net - payment1);
   // p1raw < 0 ise maaş kesintiyi karşılayamadı: eksik kadarı Ödeme 2'den düşer
   // (fazla ödeme halinde eksik kesintiden büyük olabilir — kesintiyle sınırlanır).
   const dedFromExtras = Math.min(deductions, Math.max(0, -p1raw));
   const extras = overtime - dayPay + commission.final + perfume + garment + topSeller + extra + additions;
+  // KASADAN PRİM ÖN ÖDEMESİ (sahibi, 11.12.2026): prim primden düşer, maaşa
+  // dokunmaz. Prim henüz hesaplanmadıysa (ya da ödenenden küçükse) aradaki
+  // fark ileride hesaplanacak primin ön ödemesidir; Ödeme 1'i küçültmez.
+  const cashPrimPaid = annotated
+    .filter((e) => e.kind === "payment" && e.category === "payment2" && e.counted && e.reference === CASH_PRIM_REFERENCE)
+    .reduce((s, e) => s + e.amount, 0);
+  // Ödeme 2'de kazanılan = ekler − (Ödeme 1'de ödenen) eklemeler − eklerden düşen kesinti.
+  const p2Earned = Math.max(0, extras - additions - dedFromExtras);
+  const primPrepaid = Math.max(0, Math.min(cashPrimPaid, payment2Paid - p2Earned));
+  const payment1 = Math.max(0, Math.min(p1raw, net + primPrepaid));
+  const payment2 = Math.max(0, net - payment1);
 
   const flags: Flag[] = [];
   if (line.status === "left") flags.push({ code: "left", level: "info", text: "Ayrıldı — son bordro / çıkış mutabakatı." });
@@ -471,6 +487,12 @@ export function computeLine(line: LineInput, store: StoreMonthInput, entries: En
         line.status === "left"
           ? `Borç: ${fmtTRY(-net)} fazla ödendi — ayrıldı, iade edecek. Sonraki aya devredilmez; para gelince "Ekleme › İade alındı".`
           : `Fazla ödeme: ${fmtTRY(-net)} — hak edişten fazla ödendi. Sonraki ayın maaşından düşmek için "Sonraki aya devret".`,
+    });
+  if (primPrepaid > 0.5)
+    flags.push({
+      code: "prim_prepaid",
+      level: "info",
+      text: `Kasadan ${fmtTRY(primPrepaid)} prim ön ödemesi yapıldı — prim hesaplanınca ondan düşülür, maaşa dokunmaz.`,
     });
   if (carried > 0.005 && net > 0.5)
     flags.push({

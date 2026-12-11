@@ -26,8 +26,12 @@ const dateOnly = z
 
 export const STAFF_ROLES = ["manager", "assistant_manager", "sales_staff"] as const;
 
-/** Prim/Avans kategorisinde ödeme türü: avans (maaştan) · prim (primden). */
-export const CASH_PAY_KINDS = ["advance", "prim"] as const;
+/**
+ * Prim/Avans kategorisinde ödeme türü: avans (maaştan düşer) · prim (primden
+ * düşer) · ödül (yarışma ödülü — ayrı kazanç, primden ve maaştan düşmez).
+ * Prim ile ödül ayrıdır (sahibi, 11.12.2026).
+ */
+export const CASH_PAY_KINDS = ["advance", "prim", "odul"] as const;
 export type CashPayKind = (typeof CASH_PAY_KINDS)[number];
 
 /**
@@ -75,7 +79,8 @@ const cashAdvanceBase = z.object({
     .transform((v) => (v ? v : undefined)),
   /**
    * Prim/Avans kategorisinde ödemenin türü (sahibi, 30.11.2026): avans o ayın
-   * maaşından düşer; prim/ödül primden (Ödeme 2) düşer. Seçim zorunlu.
+   * maaşından düşer; prim primden (Ödeme 2) düşer; ödül ayrı kazançtır
+   * (11.12.2026). Seçim zorunlu.
    */
   pay_kind: z
     .enum(CASH_PAY_KINDS)
@@ -96,7 +101,7 @@ const requireStaffForAdvance = (
     ctx.addIssue({
       code: "custom",
       path: ["pay_kind"],
-      message: "Avans mı, prim/ödül mü? Kategoriden seçin",
+      message: "Avans mı, prim mi, ödül mü? Kategoriden seçin",
     });
   }
   if (val.category !== "bonus" && val.category !== "salary") return;

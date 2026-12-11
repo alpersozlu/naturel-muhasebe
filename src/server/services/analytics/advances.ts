@@ -60,8 +60,8 @@ export async function advancesSummary(
   const advances = await prisma.cashAdvance.findMany({
     where: {
       category: "bonus",
-      // Prim/ödül avans değildir — maaştan kesilmez (30.11.2026).
-      OR: [{ pay_kind: null }, { pay_kind: { not: "prim" } }],
+      // Prim ve ödül avans değildir — maaştan kesilmez (30.11 + 11.12.2026).
+      OR: [{ pay_kind: null }, { pay_kind: "advance" }],
       daily_record: {
         date: { gte: monthStart, lt: monthEnd },
         ...(storeIds ? { store_id: { in: storeIds } } : {}),

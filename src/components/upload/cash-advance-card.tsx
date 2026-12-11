@@ -49,20 +49,22 @@ const CATEGORY_LABEL: Record<string, string> = {
 };
 
 /**
- * Kategori listesi: Prim/Avans iki ayrı seçenek (sahibi, 30.11.2026) —
- * "bonus:advance" avans (maaştan düşer), "bonus:prim" prim/ödül (primden düşer).
+ * Kategori listesi: Prim/Avans üç ayrı seçenek (sahibi, 30.11 + 11.12.2026) —
+ * "bonus:advance" avans (maaştan düşer), "bonus:prim" prim (primden düşer),
+ * "bonus:odul" yarışma ödülü (ayrı kazanç; primden ve maaştan düşmez).
  */
 const CATEGORY_OPTIONS: Array<[string, string]> = Object.entries(CATEGORY_LABEL).flatMap(([k, v]): Array<[string, string]> =>
   k === "bonus"
     ? [
         ["bonus:advance", "Avans (maaştan düşer)"],
-        ["bonus:prim", "Prim / Ödül (primden düşer)"],
+        ["bonus:prim", "Prim (primden düşer)"],
+        ["bonus:odul", "Ödül (yarışma ödülü)"],
       ]
     : [[k, v]]
 );
 
 function categoryLabel(category: string, payKind: string | null | undefined): string {
-  if (category === "bonus") return payKind === "prim" ? "Prim/Ödül" : "Avans";
+  if (category === "bonus") return payKind === "prim" ? "Prim" : payKind === "odul" ? "Ödül" : "Avans";
   return CATEGORY_LABEL[category] ?? category;
 }
 
@@ -283,7 +285,7 @@ export function CashAdvanceCard({
                   onValueChange={(v) => {
                     if (v.startsWith("bonus:")) {
                       field.onChange("bonus");
-                      setValue("pay_kind", v.slice(6) as "advance" | "prim", { shouldValidate: true });
+                      setValue("pay_kind", v.slice(6) as "advance" | "prim" | "odul", { shouldValidate: true });
                     } else {
                       field.onChange(v);
                       setValue("pay_kind", undefined);
@@ -292,7 +294,7 @@ export function CashAdvanceCard({
                   disabled={disabled}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Seçin — avans mı, prim/ödül mü?" />
+                    <SelectValue placeholder="Seçin — avans mı, prim mi, ödül mü?" />
                   </SelectTrigger>
                   <SelectContent>
                     {CATEGORY_OPTIONS.map(([k, v]) => (
@@ -353,7 +355,9 @@ export function CashAdvanceCard({
                     : category === "salary"
                       ? "Bu ayki maaşından düşülür."
                       : payKind === "prim"
-                        ? "Bu ayki priminden düşülür, maaşına dokunulmaz."
+                        ? "Priminden düşülür (ödenmemiş primi varsa önceki ayın), maaşına dokunulmaz."
+                        : payKind === "odul"
+                          ? "Yarışma ödülü — primine ve maaşına dokunulmaz."
                         : "Bu ayki maaşından avans olarak düşülür."}
                 </p>
                 <button

@@ -2,6 +2,8 @@ import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import { normalizeName } from "@/server/services/payroll/nebim-revenue";
 import { dayPayTargetLine, settleDayPayLine } from "@/server/services/payroll/day-pay";
+import { CASH_PRIM_REFERENCE } from "@/server/services/payroll/compute";
+import { loadPeriodView } from "@/server/services/payroll/period";
 
 /**
  * KASADAN YAPILAN MAAŞ / PRİM / AVANS ÖDEMESİ → MAAŞLAR (sahibi, 13.11.2026).
@@ -39,7 +41,9 @@ export type CashEntryShape = {
  * Kasadan ödeme bordroda hangi kayda dönüşür?
  *
  * - Avans → AVANS: ay içinde elden verilen para, o ayın maaşından düşer.
- * - Prim/Ödül → ÖDEME 2 (nakit): primden düşer; tutar ek prime de yazılır.
+ * - Prim → ÖDEME 2 (nakit): primden düşer (sahibi, 11.12.2026: prim ile ödül ayrı).
+ * - Ödül → ÖDEME 2 (nakit) + ek prim: yarışma ödülü ayrı bir kazançtır; hem
+ *   kazanılan hem ödenen yazılır, primi ve maaşı azaltmaz.
  * - Maaş → TEKİL ÖDEME: maaşın kasadan ödenen kısmı (Ödeme 1 / Ödeme 2
  *   sahibinin talimatlarıdır, onların yerine geçmez).
  *
@@ -52,15 +56,25 @@ export function cashEntryShape(a: {
   pay_kind?: string | null;
 }): CashEntryShape {
   const tail = a.description?.trim() ? ` — ${a.description.trim()}` : "";
-  // Prim / ödül (sahibi, 30.11.2026): maaştan değil primden düşer — Ödeme 2
-  // olarak nakit ödenmiş sayılır. Kazanılan tutar ayrıca ek prime yazılır
-  // (addCashPrimToLine), yoksa primler girilmeden maaş eksik ödenirdi.
+  // Prim (sahibi, 30.11 + 11.12.2026): maaştan değil primden düşer — Ödeme 2
+  // olarak nakit ödenmiş sayılır. Prim henüz hesaplanmadıysa maaşı küçültmez
+  // (compute.ts, CASH_PRIM_REFERENCE).
   if (a.category === "bonus" && a.pay_kind === "prim") {
     return {
       kind: "payment",
       category: "payment2",
-      note: `Kasadan nakit prim/ödül (${a.storeName})${tail}`,
-      reference: "DocuFlow kasa primi",
+      note: `Kasadan nakit prim (${a.storeName})${tail}`,
+      reference: CASH_PRIM_REFERENCE,
+    };
+  }
+  // Ödül (yarışma): Ödeme 2 olarak nakit ödenmiş sayılır; kazanılan tutar
+  // ayrıca ek prime yazılır (addCashPrimToLine) — primden düşmez.
+  if (isCashAward(a)) {
+    return {
+      kind: "payment",
+      category: "payment2",
+      note: `Kasadan nakit ödül (${a.storeName})${tail}`,
+      reference: "DocuFlow kasa ödülü",
     };
   }
   if (a.category === "salary") {
@@ -79,7 +93,39 @@ export function cashEntryShape(a: {
   };
 }
 
-// ── Kasadan ödenen prim → satırın ek primi ──────────────────────────────────
+/** Yarışma ödülü mü? Ödül ek prime yazılır; prim yazılmaz (11.12.2026). */
+export function isCashAward(a: { category: string; pay_kind?: string | null }): boolean {
+  return a.category === "bonus" && a.pay_kind === "odul";
+}
+
+/**
+ * KASADAN PRİM HANGİ AYIN PRİMİNDEN DÜŞER? (sahibi, 11.12.2026)
+ * Prim ay bitince hesaplanır ve çoğu zaman sonraki ayın başında ödenir. Kasa
+ * gününün ayına yazılsaydı Kasım primi Aralık'tan düşerdi. Hedef = kişinin
+ * ödeme ayından ÖNCEKİ açık dönemlerinde Ödeme 2'si (mesai/prim) hâlâ açık
+ * olan EN ESKİ satır; yoksa ödemenin kendi ayı (o ayın primine ön ödeme).
+ */
+export async function primTargetPeriod(
+  prisma: PrismaClient,
+  employeeId: string,
+  payDate: Date
+): Promise<{ id: string; year: number; month: number } | null> {
+  const y = payDate.getUTCFullYear();
+  const m = payDate.getUTCMonth() + 1;
+  const lines = await prisma.payrollLine.findMany({
+    where: { employee_id: employeeId, period: { status: "open", OR: [{ year: { lt: y } }, { year: y, month: { lt: m } }] } },
+    select: { id: true, period: { select: { id: true, year: true, month: true } } },
+  });
+  lines.sort((a, b) => a.period.year * 100 + a.period.month - (b.period.year * 100 + b.period.month));
+  for (const l of lines) {
+    const view = await loadPeriodView(prisma, l.period.id);
+    const line = view?.stores.flatMap((s) => s.lines).find((x) => x.id === l.id);
+    if (line && line.calc.payment2_due > 0.5) return l.period;
+  }
+  return null;
+}
+
+// ── Kasadan ödenen ödül → satırın ek primi ──────────────────────────────────
 const PRIM_TAG = "Kasadan ödül";
 const PRIM_RULE = "Ay sonu ödül toplamı girilince kasadan ödenenler o toplamın İÇİNDE kalmalı.";
 const tl = (n: number) => n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -200,11 +246,15 @@ export async function linkCashAdvanceToPayroll(
   // Kasadan günlük ücret: önceki ayın gün üzerinden yazılmış, maaşı kapanmamış
   // satırı varsa ödeme o aya yazılır (Kasım'da çalışıp Aralık başında ödenen).
   const earlier = adv.worked_days != null && adv.category === "salary" ? await dayPayTargetLine(prisma, employeeId, date) : null;
+  // Kasadan prim: ödenmemiş primi olan önceki açık aya yazılır (primTargetPeriod).
+  const primPeriod = adv.category === "bonus" && adv.pay_kind === "prim" ? await primTargetPeriod(prisma, employeeId, date) : null;
   const period = earlier
     ? await prisma.payrollPeriod.findUnique({ where: { id: earlier.period_id } })
-    : await prisma.payrollPeriod.findUnique({
-        where: { year_month: { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 } },
-      });
+    : primPeriod
+      ? await prisma.payrollPeriod.findUnique({ where: { id: primPeriod.id } })
+      : await prisma.payrollPeriod.findUnique({
+          where: { year_month: { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 } },
+        });
   if (!period) return { linked: false, reason: "no_period" };
   if (period.status === "closed") return { linked: false, reason: "period_closed" };
 
@@ -237,7 +287,7 @@ export async function linkCashAdvanceToPayroll(
       created_by_name: opts.user_name,
     },
   });
-  if (adv.category === "bonus" && adv.pay_kind === "prim") {
+  if (isCashAward(adv)) {
     await addCashPrimToLine(prisma, line.id, adv, date);
   }
   // Kasadan günlük ödeme: satır o ay ödenen günlerin toplamına göre yazılır.
