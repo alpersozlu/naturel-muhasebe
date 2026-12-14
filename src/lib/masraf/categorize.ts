@@ -131,7 +131,7 @@ const RULES: { kw: string[]; cat: MasrafKategori }[] = [
   // İŞÇİ — günlük/geçici işçi, deneme personeli (maaşlı personelden ayrı)
   { kw: ["isci", "işçi", "deneme personel", "yevmiye", "hamal", "gunluk eleman", "günlük eleman", "kisi parasi", "kişi parası", "personel odeme", "personel ödeme"], cat: "ISCI" },
   // YEMEK — yemek, su, kahve
-  { kw: ["yemek", "su", "damacana", "çağatan", "cagatan", "ömer arkın", "omer arkin", "kahve", "cay", "çay", "baklava", "doner", "döner", "restaurant", "restoran", "pizza", "kebap", "lokanta", "pide", "lahmacun", "tatli", "tatlı", "borek", "börek", "simit", "icecek", "içecek", "kola"], cat: "YEMEK" },
+  { kw: ["yemek", "su", "damacana", "çağatan", "cagatan", "ömer arkın", "omer arkin", "özerlat", "ozerlat", "kahve", "cay", "çay", "baklava", "doner", "döner", "restaurant", "restoran", "pizza", "kebap", "lokanta", "pide", "lahmacun", "tatli", "tatlı", "borek", "börek", "simit", "icecek", "içecek", "kola"], cat: "YEMEK" },
   // Geri kalan her şey DİĞER GİDERLER (camcı, cms, bilişim, internet,
   // elektrik/klima/jeneratör/tesisat küçük işler, bağış, dekorasyon, raf, boya,
   // perde, belediye, vergi, aidat, mezarcı, ceza, alüminyum...)

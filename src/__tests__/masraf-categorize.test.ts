@@ -124,4 +124,8 @@ describe("satıcıdan kategori — market / kırtasiye / yemek satıcıları", (
     expect(categorizeExpense({ category: "other", vendor: "Çağatan Ticaret Ltd.", description: "Damgacena (3 adet x 120 TL) ve Bardak Suyu" }).category).toBe("YEMEK");
     expect(categorizeExpense({ category: "other", vendor: "Ömer Arkın Tözüner", description: "Naturel Limited Şti adına kesilmiş el yazısı fatura" }).category).toBe("YEMEK");
   });
+  it("Özerlat (kahve): açıklamada 'kahve' yazmasa da yemek", () => {
+    expect(categorizeExpense({ category: "other", vendor: "ÖZERLAT LTD.", description: "Özerlat Tek Kav TK 500gr Paket, 3 adet" }).category).toBe("YEMEK");
+    expect(categorizeExpense({ category: "supplies", vendor: "Özerlat Ltd.", description: "peşin ödeme" }).category).toBe("YEMEK");
+  });
 });
