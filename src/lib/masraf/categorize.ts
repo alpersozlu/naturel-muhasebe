@@ -127,11 +127,11 @@ const RULES: { kw: string[]; cat: MasrafKategori }[] = [
   // KIRTASİYE — Cem Dölen (Göçmenköy, renkli çıktı / afiş / A4) ve Deniz Plaza
   // (M. Kemal Deniz Şti. Ltd., Mağusa — A0 baskı) kırtasiyecidir (sahibi,
   // 14.12.2026): mağaza "diğer" seçip "4 al 3 öde yapıldı" yazsa da.
-  { kw: ["cem dölen", "cem dolen", "deniz plaza", "kemal deniz", "kirtasiye", "kırtasiye", "koli band", "hafiza kart", "hafıza kart", "toner", "kartus dolum", "kartuş dolum", "fotokopi", "zimba", "zımba", "epson", "a4", "etiket", "baski", "baskı", "flex"], cat: "KIRTASIYE" },
+  { kw: ["cem dölen", "cem dolen", "deniz plaza", "kemal deniz", "okman printing", "okman", "kirtasiye", "kırtasiye", "koli band", "hafiza kart", "hafıza kart", "toner", "kartus dolum", "kartuş dolum", "fotokopi", "zimba", "zımba", "epson", "a4", "etiket", "baski", "baskı", "flex"], cat: "KIRTASIYE" },
   // İŞÇİ — günlük/geçici işçi, deneme personeli (maaşlı personelden ayrı)
   { kw: ["isci", "işçi", "deneme personel", "yevmiye", "hamal", "gunluk eleman", "günlük eleman", "kisi parasi", "kişi parası", "personel odeme", "personel ödeme"], cat: "ISCI" },
   // YEMEK — yemek, su, kahve
-  { kw: ["yemek", "su", "damacana", "kahve", "cay", "çay", "baklava", "doner", "döner", "restaurant", "restoran", "pizza", "kebap", "lokanta", "pide", "lahmacun", "tatli", "tatlı", "borek", "börek", "simit", "icecek", "içecek", "kola"], cat: "YEMEK" },
+  { kw: ["yemek", "su", "damacana", "çağatan", "cagatan", "ömer arkın", "omer arkin", "kahve", "cay", "çay", "baklava", "doner", "döner", "restaurant", "restoran", "pizza", "kebap", "lokanta", "pide", "lahmacun", "tatli", "tatlı", "borek", "börek", "simit", "icecek", "içecek", "kola"], cat: "YEMEK" },
   // Geri kalan her şey DİĞER GİDERLER (camcı, cms, bilişim, internet,
   // elektrik/klima/jeneratör/tesisat küçük işler, bağış, dekorasyon, raf, boya,
   // perde, belediye, vergi, aidat, mezarcı, ceza, alüminyum...)
@@ -147,6 +147,8 @@ const MARKET_VENDORS = [
   "carrefour", "onur market", "tempo", "ozsoy", "özsoy", "alsancak market", "miller", "fresh market", "gross",
   // Önder Atleks Co. — temizlik + mutfak sarfı toptancısı; market sayılır (sahibi, 14.12.2026)
   "önder atleks", "onder atleks",
+  // Sahibi, 14.12.2026 (Kasım faturaları): Deal Trading, Uni-Foods (Şah Marketplace), Şensal Yapı = market
+  "deal trading", "uni-foods", "uni foods", "unifoods", "şensal yapı", "sensal yapi",
 ];
 
 function normalize(s: string): string {

@@ -108,3 +108,20 @@ describe("satıcıdan kategori — Cem Dölen ve Önder Atleks", () => {
     expect(isMarketVendor("Önce Döner")).toBe(false);
   });
 });
+
+// Sahibi 14.12.2026 (Kasım faturaları, ikinci liste).
+describe("satıcıdan kategori — market / kırtasiye / yemek satıcıları", () => {
+  it("Deal Trading, Uni-Foods, Şensal Yapı: market", () => {
+    for (const v of ["Deal Trading Ltd.", "UNI-FOODS (NORTH CYPRUS) LTD. - ŞAH Marketplace", "Şensal Yapı Trading Ltd."]) expect(isMarketVendor(v)).toBe(true);
+    expect(categorizeExpense({ category: "food", vendor: "Deal Trading Ltd.", description: "Muhtelif Gıda, Fiş No: 0088" }).category).toBe("MARKET");
+    expect(categorizeExpense({ category: "labor", vendor: "Şensal Yapı Trading Ltd.", description: "İşçi eldiveni ve yeşil gölgelik" }).category).toBe("MARKET");
+    expect(isMarketVendor("Şenal Pazarlama Ltd.")).toBe(false);
+  });
+  it("Okman Printing: kırtasiye", () => {
+    expect(categorizeExpense({ category: "other", vendor: "Okman Printing Ltd.", description: "Kart 5x9,5 4+4 Dijital Kart baskısı, 3.000 adet" }).category).toBe("KIRTASIYE");
+  });
+  it("Çağatan Ticaret (su) ve Ömer Arkın Tözüner: yemek", () => {
+    expect(categorizeExpense({ category: "other", vendor: "Çağatan Ticaret Ltd.", description: "Damgacena (3 adet x 120 TL) ve Bardak Suyu" }).category).toBe("YEMEK");
+    expect(categorizeExpense({ category: "other", vendor: "Ömer Arkın Tözüner", description: "Naturel Limited Şti adına kesilmiş el yazısı fatura" }).category).toBe("YEMEK");
+  });
+});
