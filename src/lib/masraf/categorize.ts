@@ -124,8 +124,10 @@ const RULES: { kw: string[]; cat: MasrafKategori }[] = [
   // Terziler (sahibi, 19–20.11.2026): Metin Göçer = Mavi Lefkoşa, Tuncay Kababıyık
   // = Mavi Girne, Senem Dervişoğlu = Mavi Mağusa
   { kw: ["terzi", "metin göçer", "metin gocer", "tuncay kababiyik", "tuncay kababıyık", "kababiyik", "senem dervişoğlu", "senem dervisoglu", "dervişoğlu", "tamir", "lastik", "paca", "paça", "dikis", "dikiş", "tadilat", "ayakkabici", "ayakkabıcı", "kundura"], cat: "TERZI" },
-  // KIRTASİYE
-  { kw: ["kirtasiye", "kırtasiye", "koli band", "hafiza kart", "hafıza kart", "toner", "kartus dolum", "kartuş dolum", "fotokopi", "zimba", "zımba", "epson", "a4", "etiket", "baski", "baskı", "flex"], cat: "KIRTASIYE" },
+  // KIRTASİYE — Cem Dölen (Göçmenköy, renkli çıktı / afiş / A4) ve Deniz Plaza
+  // (M. Kemal Deniz Şti. Ltd., Mağusa — A0 baskı) kırtasiyecidir (sahibi,
+  // 14.12.2026): mağaza "diğer" seçip "4 al 3 öde yapıldı" yazsa da.
+  { kw: ["cem dölen", "cem dolen", "deniz plaza", "kemal deniz", "kirtasiye", "kırtasiye", "koli band", "hafiza kart", "hafıza kart", "toner", "kartus dolum", "kartuş dolum", "fotokopi", "zimba", "zımba", "epson", "a4", "etiket", "baski", "baskı", "flex"], cat: "KIRTASIYE" },
   // İŞÇİ — günlük/geçici işçi, deneme personeli (maaşlı personelden ayrı)
   { kw: ["isci", "işçi", "deneme personel", "yevmiye", "hamal", "gunluk eleman", "günlük eleman", "kisi parasi", "kişi parası", "personel odeme", "personel ödeme"], cat: "ISCI" },
   // YEMEK — yemek, su, kahve
@@ -143,6 +145,8 @@ const MARKET_VENDORS = [
   "lemar", "kaya market", "starling", "metropol", "metroplus", "aytas", "aytaş", "oyak", "ordu pazar", "zop",
   "migros", "a101", "bim ", "sok market", "şok market", "erulku", "erülkü", "kolaylı", "kolayli", "kiler",
   "carrefour", "onur market", "tempo", "ozsoy", "özsoy", "alsancak market", "miller", "fresh market", "gross",
+  // Önder Atleks Co. — temizlik + mutfak sarfı toptancısı; market sayılır (sahibi, 14.12.2026)
+  "önder atleks", "onder atleks",
 ];
 
 function normalize(s: string): string {

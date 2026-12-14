@@ -89,3 +89,22 @@ describe("fatura fotoğrafı ↔ mağaza masraf kaydı eşleştirme", () => {
     expect(sameInvoice({ ...a, document_no: null }, { ...a, file_hash: "h2", document_no: null, expense_date: "2026-10-17" })).toBe(false);
   });
 });
+
+// Sahibi 14.12.2026 (Kasım faturaları): "Cem Dölen kırtasiyedir", Önder Atleks "market".
+describe("satıcıdan kategori — Cem Dölen ve Önder Atleks", () => {
+  it("Cem Dölen: mağaza 'diğer' seçse de kırtasiye", () => {
+    expect(categorizeExpense({ category: "other", vendor: "Cem Dölen", description: "4 al 3 öde yapıldı" }).category).toBe("KIRTASIYE");
+    expect(categorizeExpense({ category: "other", vendor: "CEM DÖLEN", description: "renkli çıktı alındı" }).category).toBe("KIRTASIYE");
+    expect(categorizeExpense({ category: "supplies", vendor: "Cem Dolen", description: "2 Adet HO Renkli — Naturel Ticaret Ltd." }).category).toBe("KIRTASIYE");
+  });
+  it("Deniz Plaza (M. Kemal Deniz): kırtasiye", () => {
+    expect(categorizeExpense({ category: "other", vendor: "M. Kemal Deniz Şti. Ltd. (Deniz Plaza)", description: "4 AD x 750,00 TL/AD - A0 VE 70×100 NORMAL" }).category).toBe("KIRTASIYE");
+    expect(categorizeExpense({ category: "other", vendor: "Deniz Plaza", description: "afiş" }).category).toBe("KIRTASIYE");
+  });
+  it("Önder Atleks: market (½ temizlik + ½ yemek), model 'temizlik' dese de", () => {
+    expect(isMarketVendor("Önder Atleks Co.")).toBe(true);
+    expect(isMarketVendor("Önder ATLEKS Co.")).toBe(true);
+    expect(categorizeExpense({ category: "cleaning", vendor: "Önder Atleks Co.", description: "Domestos, Selpak T.Kağıdı" }).category).toBe("MARKET");
+    expect(isMarketVendor("Önce Döner")).toBe(false);
+  });
+});
