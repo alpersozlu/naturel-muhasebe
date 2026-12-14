@@ -138,6 +138,8 @@ IT POS Eşleştirme rehberi (Mavi):
 - "Kartuş Puan Toplam" → loyalty_points_total
 - "Havale Toplam" → wire_transfer_total (IBAN'a gelen ödeme; altında banka
   adı satırı olabilir, örn "T.C. Banka" — o alt satırı ayrıca toplama)
+  ⚠ "Havale Toplam" tutarını ASLA shopping_voucher_total'e yazma. Raporda
+  "Alışveriş Çeki" satırı YOKSA shopping_voucher_total null'dır.
 - "Devir Bakiye" / "Devir Bakiye Toplam" → opening_balance
 - "Kapanış Toplam" / "Kapanış" → closing_balance
 - TRY TUTAR kolonundaki rakamı al, DÖVİZ TUTAR'a bakma

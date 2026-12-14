@@ -13,6 +13,24 @@ import {
   POS_SLIP_SYSTEM_PROMPT,
   POS_SLIP_USER_PROMPT,
 } from "../prompts/pos-slip";
+import { CARDPLUS, mentionsCardplus } from "@/lib/bank-names";
+
+/**
+ * Fills an unread bank with CardPlus when the section's own rows name it. On
+ * a single-bank slip the title and the day-end line count too; on a shared
+ * strip only the section's own rows do, so one bank's wording never names
+ * another's block. A bank that WAS read is never replaced.
+ */
+export function fillCardplusBank(
+  sections: Array<{ bank_name: string; breakdown?: Array<{ label: string }> | null }>,
+  slipTexts: Array<string | null | undefined>
+): void {
+  for (const s of sections) {
+    if (s.bank_name.trim() !== "") continue;
+    const texts = [...(s.breakdown ?? []).map((b) => b.label), ...(sections.length === 1 ? slipTexts : [])];
+    if (mentionsCardplus(texts)) s.bank_name = CARDPLUS;
+  }
+}
 
 /** Constrained decoders emit "" where the prompt says null; treat as null. */
 function blankToNull<T extends Record<string, unknown>>(obj: T, keys: (keyof T)[]): T {
@@ -94,6 +112,8 @@ export async function parsePosSlip(opts: {
   out.sections = out.sections.filter(
     (s) => s.bank_name.trim() !== "" || s.net_amount != null || (s.total_candidates?.length ?? 0) > 0
   );
+
+  fillCardplusBank(out.sections, [out.title_text, out.day_end_marker]);
 
   // A torn Optimum + Yapı Kredi strip: the Yapı Kredi piece ends with the
   // "ÖZET RAPORU" that repeats Koopbank's total, and the model — even while

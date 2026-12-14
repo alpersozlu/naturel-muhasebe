@@ -29,6 +29,17 @@ export function canonicalBankName(raw: string | null | undefined): string {
   return name;
 }
 
+/**
+ * A slip whose bank was left unread but whose own lines say CardPlus
+ * ("CardPlus SATIŞ (C)", "KREDİ KARTI SATIŞ (C) (CardPlus)"): the name is
+ * printed as the footer logo and inside the row labels, and the reading kept
+ * the rows while leaving the bank empty (Mavi Güzelyurt 13.12.2026; Mavi
+ * Lefkoşa 16.11, 11.12 and 12.12.2026).
+ */
+export function mentionsCardplus(texts: Array<string | null | undefined>): boolean {
+  return texts.some((t) => !!t && isCardplus(t.toLocaleLowerCase("tr")));
+}
+
 /** "CardPlus / Nova Bank" → "Nova Bank"; plain "CardPlus" or another bank → null. */
 export function cardplusVia(raw: string | null | undefined): string | null {
   const name = (raw ?? "").trim();

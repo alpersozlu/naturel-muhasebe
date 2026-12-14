@@ -275,6 +275,29 @@ export function deriveNebimPayments(
   return out;
 }
 
+/**
+ * IT POS: "Havale Toplam" read into the Alışveriş Çeki field. The payments
+ * still add up, so neither the equation nor the row pairing is consulted and
+ * the day shows the transfer receipts against a 0,00 Havale line (Mavi
+ * Güzelyurt 13.12.2026: 2.499,97; six locked days before it, 19.159,91 in
+ * all, sat as "alışveriş çeki" owed by Mavi HQ). Decided by which rows the
+ * report PRINTS, not by their order: a report with a Havale row and no
+ * Alışveriş Çeki row cannot carry a voucher amount. Returns the amount to
+ * move, or null.
+ */
+export function wireReadAsVoucher(
+  labels: string[] | undefined,
+  p: Pick<StoreSummaryOcr, "shopping_voucher_total" | "wire_transfer_total">
+): number | null {
+  if (!labels || labels.length < 4) return null;
+  const voucher = p.shopping_voucher_total ?? 0;
+  if (voucher <= 0 || (p.wire_transfer_total ?? 0) > 0) return null;
+  const normLabels = labels.map(norm);
+  const hasWireRow = normLabels.some((l) => l.includes("havale") || l.includes("banka transferi"));
+  const hasVoucherRow = normLabels.some((l) => l.includes("alisveris ceki"));
+  return hasWireRow && !hasVoucherRow ? voucher : null;
+}
+
 function equationHolds(p: StoreSummaryOcr): boolean {
   if (p.sales_total == null || p.cash_sales == null || p.credit_card_total == null) return false;
   const sum =
@@ -386,6 +409,14 @@ export async function parseStoreSummary(opts: {
     if (derived) {
       Object.assign(parsed, derived, { derived_from_rows: true });
       Object.assign(raw as object, { derived_from_rows: true });
+    }
+  }
+
+  if (parsed.report_format === "it_pos") {
+    const moved = wireReadAsVoucher(parsed.it_pos_labels, parsed);
+    if (moved != null) {
+      Object.assign(parsed, { wire_transfer_total: moved, shopping_voucher_total: null });
+      Object.assign(raw as object, { voucher_moved_to_wire: moved });
     }
   }
 
