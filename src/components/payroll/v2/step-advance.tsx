@@ -124,7 +124,7 @@ const CHANNEL_LABEL: Record<string, { ad: string; buton: string }> = {
  * talimat verilip para hesaplara yatmadı"). Onay ödeme değildir; bu liste
  * aradaki boşluğu ana ekranda gösterir, talimat düğmeleri hemen yanında.
  */
-function PendingRequests({
+export function PendingRequests({
   periodId,
   closed,
   onBatch,
@@ -160,7 +160,8 @@ function PendingRequests({
   const rows = q.data.rows;
   const byChannel = new Map<string, typeof rows>();
   for (const r of rows) byChannel.set(r.channel, [...(byChannel.get(r.channel) ?? []), r]);
-  const eksikBanka = rows.filter((r) => r.channel !== "cash" && !r.has_bank_details);
+  // Dosya yalnız Garanti talimatında üretilir; Ziraat ve nakit listesi şube/hesap istemez.
+  const eksikBanka = rows.filter((r) => r.channel === "garanti" && !r.has_bank_details);
   return (
     <section className="overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/50">
       <header className="flex flex-wrap items-baseline gap-3 px-5 py-3.5">
@@ -179,16 +180,19 @@ function PendingRequests({
         {Array.from(byChannel.entries()).map(([ch, list]) => {
           const meta = CHANNEL_LABEL[ch];
           const toplam = list.reduce((s, r) => s + r.amount, 0);
+          const hazir = list.reduce((s, r) => s + r.prepared, 0);
+          const hepsiHazir = list.every((r) => r.prepared > 0.005);
           return (
-            <div key={ch} className="px-5 py-3">
-              <div className="mb-1.5 flex flex-wrap items-center gap-3">
-                <span className="font-medium">{meta?.ad ?? ch}</span>
+            <div key={ch}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3">
+                <span className="font-semibold tracking-tight">{meta?.ad ?? ch}</span>
                 <span className="text-sm text-muted-foreground">
                   {list.length} kişi · <b className="tabular-nums text-foreground">{money(toplam)} ₺</b>
                 </span>
                 {meta && ch !== "other" ? (
                   <Button
                     size="sm"
+                    variant={hepsiHazir ? "outline" : "default"}
                     className="ml-auto"
                     disabled={closed}
                     onClick={() => onBatch({ kind: "advance", channel: ch as "garanti" | "ziraat" | "cash" })}
@@ -197,28 +201,88 @@ function PendingRequests({
                     {meta.buton}
                   </Button>
                 ) : null}
+                {hazir > 0.005 ? (
+                  <p className="w-full text-sm text-amber-900">
+                    {money(hazir)} ₺ için talimat hazırlandı, gönderilmedi. Yeni talimat açmayın; aşağıdaki listeden
+                    indirip &quot;Gönderildi / ödendi&quot; işaretleyin.
+                  </p>
+                ) : null}
               </div>
-              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                {list.map((r) => (
-                  <li key={r.line_id} className="group">
-                    <span className="font-medium text-foreground">{r.full_name}</span>{" "}
-                    <span className="tabular-nums">{money(r.amount)}</span>
-                    {r.recorded ? <span className="text-amber-700"> · {money(r.recorded)} ödendi</span> : null}
-                    {r.channel !== "cash" && !r.has_bank_details ? (
-                      <span className="text-rose-700"> · banka bilgisi yok</span>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => kapat(r)}
-                      disabled={closed || dismiss.isPending}
-                      className="ml-1.5 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-rose-700 hover:underline"
-                      title="Bu talep ödenmeyecek — bekleyenlerden düşsün"
-                    >
-                      ödenmeyecek
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[980px] table-fixed text-sm">
+                  <thead>
+                    <tr className="border-t bg-muted/30">
+                      <th className={TH}>Çalışan</th>
+                      <th className={cn(TH, "w-[13%] text-left")}>Mağaza</th>
+                      <th className={cn(TH, "w-[10%]")}>Talep tarihi</th>
+                      <th className={cn(TH, "w-[15%]")}>Baz maaş</th>
+                      <th className={cn(TH, "w-[11%]")}>Talep</th>
+                      <th className={cn(TH, "w-[11%]")}>Maaşa oranı</th>
+                      <th className={cn(TH, "w-[16%] text-left")}>Durum</th>
+                      <th className={cn(TH, "w-[10%]")}>
+                        <span className="sr-only">İşlem</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map((r) => {
+                      const share = r.base_salary > 0 ? r.amount / r.base_salary : null;
+                      const high = share != null && share > ADVANCE_WARN_SHARE;
+                      const bankaEksik = r.channel === "garanti" && !r.has_bank_details;
+                      return (
+                        <tr key={r.line_id} className="border-t">
+                          <td className={TD}>
+                            <div className="font-medium">{r.full_name}</div>
+                            <div className="text-sm text-muted-foreground">{r.position}</div>
+                          </td>
+                          <td className={cn(TD, "whitespace-normal text-left text-muted-foreground")}>{r.store_name}</td>
+                          <td className={cn(TD, "text-muted-foreground")}>{dmy(r.date)}</td>
+                          <td className={TD}>
+                            {r.base_salary > 0 ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                {money(r.base_salary)} <SalaryBasis basis={r.salary_basis} />
+                              </span>
+                            ) : (
+                              <Dash />
+                            )}
+                          </td>
+                          <td className={cn(TD, "font-semibold")}>
+                            {money(r.amount)}
+                            {r.recorded ? <div className="text-xs font-normal text-amber-700">{money(r.recorded)} ödendi</div> : null}
+                          </td>
+                          <td className={cn(TD, high ? "font-medium text-amber-800" : "text-muted-foreground")}>
+                            {share == null ? <Dash /> : pct(share)}
+                            {high ? <div className="text-xs font-normal">yarıdan fazla</div> : null}
+                          </td>
+                          <td className={cn(TD, "whitespace-normal text-left")}>
+                            <div className="flex flex-col items-start gap-1">
+                              {bankaEksik ? (
+                                <Chip tone="bad">Şube / hesap eksik</Chip>
+                              ) : r.prepared > 0.005 ? (
+                                <Chip tone="brand">Talimat hazır</Chip>
+                              ) : (
+                                <Chip tone="wait">Ödeme bekliyor</Chip>
+                              )}
+                              {bankaEksik && r.prepared > 0.005 ? <Chip tone="brand">Talimat hazır</Chip> : null}
+                            </div>
+                          </td>
+                          <td className={TD}>
+                            <button
+                              type="button"
+                              onClick={() => kapat(r)}
+                              disabled={closed || dismiss.isPending}
+                              className="rounded text-xs font-medium text-muted-foreground underline-offset-2 hover:text-rose-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              title="Bu talep ödenmeyecek — bekleyenlerden düşsün"
+                            >
+                              Ödenmeyecek
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           );
         })}
@@ -243,7 +307,8 @@ function PendingRequests({
       ) : null}
       {eksikBanka.length > 0 ? (
         <p className="border-t border-amber-200/70 bg-card px-5 py-2.5 text-sm text-rose-700">
-          {eksikBanka.length} kişinin şube/hesap bilgisi eksik; talimata giremez: {eksikBanka.map((r) => r.full_name).join(", ")}
+          {eksikBanka.length} kişinin şube/hesap bilgisi eksik; Garanti talimat dosyasında satırı boş çıkar:{" "}
+          {eksikBanka.map((r) => r.full_name).join(", ")}
         </p>
       ) : null}
     </section>

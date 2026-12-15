@@ -25,6 +25,15 @@ export type PendingAdvanceRequest = {
   /** Bordroda farklı tutarla zaten kayıtlıysa (kısmen ödenmiş) o tutar. */
   recorded: number | null;
   has_bank_details: boolean;
+  /** O ayki satırın baz maaşı ve türü — "maaşın yüzde kaçı" ekranda görünsün. */
+  base_salary: number;
+  salary_basis: "brüt" | "net";
+  /**
+   * Bu kişi için HAZIRLANMIŞ ama gönderilmemiş avans talimatındaki tutar
+   * (sahibi, 15.12.2026). Hazırlanan talimat ödeme sayılmaz, kişi listede
+   * kalır; yanında yazmazsa aynı talimat ikinci kez hazırlanabilir.
+   */
+  prepared: number;
 };
 
 export type PendingAdvances = {
@@ -63,6 +72,15 @@ export async function pendingAdvanceRequests(
     include: { employee: true, store: { select: { name: true } } },
   });
 
+  const preparedEntries = await prisma.payrollEntry.findMany({
+    where: { period_id: periodId, kind: "advance", voided_at: null, batch: { status: "prepared" } },
+    select: { employee_id: true, amount: true },
+  });
+  const prepared = new Map<string, number>();
+  for (const e of preparedEntries) {
+    prepared.set(e.employee_id, (prepared.get(e.employee_id) ?? 0) + Number(e.amount));
+  }
+
   const rows: PendingAdvanceRequest[] = [];
   for (const l of lines) {
     const req = src.by_employee[l.employee_id];
@@ -82,6 +100,9 @@ export async function pendingAdvanceRequests(
       date: req.date ?? null,
       recorded: (req.recorded_amount ?? 0) > 0 ? req.recorded_amount! : null,
       has_bank_details: !!(l.employee.bank_branch_code && l.employee.bank_account_no),
+      base_salary: Number(l.base_salary),
+      salary_basis: l.employee.is_gross_minimum ? "brüt" : "net",
+      prepared: Math.round((prepared.get(l.employee_id) ?? 0) * 100) / 100,
     });
   }
   rows.sort(
