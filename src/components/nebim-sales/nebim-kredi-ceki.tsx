@@ -7,6 +7,7 @@ import {
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent } from "@/components/ui/card";
 import type { NebimSalesSelection } from "./nebim-filters";
+import { voucherDays } from "@/lib/nebim/voucher-rows";
 
 const TRY = new Intl.NumberFormat("tr-TR", {
   minimumFractionDigits: 2,
@@ -444,8 +445,59 @@ function ExpiredCollapsible({
   );
 }
 
-function Hareketler({ txns }: { txns: KrediCekiData["txns"] }) {
+type Txn = KrediCekiData["txns"][number];
+
+function TxnDetail({ txns }: { txns: Txn[] }) {
+  const seen = new Set<string>();
+  const matches = txns.flatMap((t) => t.matches).filter((m) => (seen.has(m.ref) ? false : (seen.add(m.ref), true)));
+  return (
+    <div className="space-y-2">
+      {matches.map((m) => (
+        <div key={m.ref} className="text-xs">
+          <div className="font-medium mb-1">
+            Fatura {m.ref}
+            {m.is_return ? (
+              <span className="ml-2 rounded-full bg-rose-50 text-rose-700 px-2 py-0.5 text-[10px]">
+                İade
+              </span>
+            ) : null}
+            {m.approx ? (
+              <span className="ml-2 rounded-full bg-amber-50 text-amber-700 px-2 py-0.5 text-[10px]">
+                tahmini eşleşme (aynı müşteri, aynı gün)
+              </span>
+            ) : null}
+            {m.salesperson ? (
+              <span className="ml-2 text-muted-foreground">satıcı: {m.salesperson}</span>
+            ) : null}
+            <span className="ml-2 tabular-nums font-semibold">{fmt(m.net)}</span>
+          </div>
+          <ul className="space-y-0.5 text-muted-foreground">
+            {m.items.map((it, i) => (
+              <li key={i} className="flex justify-between gap-4">
+                <span className="truncate">
+                  {it.qty !== 1 ? `${it.qty}× ` : ""}
+                  {it.desc}
+                </span>
+                <span className="tabular-nums shrink-0">{fmt(it.net)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Hareket listesinde ilk açılışta gösterilen gün sayısı. */
+const RECENT_DAYS = 14;
+
+function Hareketler({ txns }: { txns: Txn[] }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  // Gün başlıkları kapalı gelir; yalnız en yeni gün açıktır. Kullanıcının açıp
+  // kapattıkları burada tutulur (kayıt yoksa varsayılan geçerli).
+  const [dayOpen, setDayOpen] = useState<Record<string, boolean>>({});
+  // Uzun dönemde yalnız son günler listelenir; gerisi tek düğmeyle açılır.
+  const [showAllDays, setShowAllDays] = useState(false);
   if (txns.length === 0) {
     return (
       <Card>
@@ -456,159 +508,179 @@ function Hareketler({ txns }: { txns: KrediCekiData["txns"] }) {
     );
   }
 
-  // Tarih tarih grupla (sorgu zaten desc sıralı)
-  const byDay = new Map<string, typeof txns>();
-  for (const t of txns) {
-    const list = byDay.get(t.date) ?? [];
-    list.push(t);
-    byDay.set(t.date, list);
-  }
+  const allDays = voucherDays(txns); // sorgu zaten yeniden eskiye sıralı
+  const days = showAllDays ? allDays : allDays.slice(0, RECENT_DAYS);
+  const olderDays = allDays.length - days.length;
+  const isDayOpen = (date: string, index: number) => dayOpen[date] ?? index === 0;
+  const allOpen = days.every((d, i) => isDayOpen(d.date, i));
+  const setAll = (open: boolean) =>
+    setDayOpen(Object.fromEntries(days.map((d) => [d.date, open])));
 
   return (
     <Card className="overflow-hidden">
       <CardContent className="p-0">
-        <div className="px-4 py-2.5 border-b border-border/50 text-sm font-semibold">
-          Hareketler — tarih tarih
-          <span className="ml-2 text-xs font-normal text-muted-foreground">
-            eksi = çek düzenlendi, artı = çek kullanıldı · satıra tıkla: fatura/ürünler
-          </span>
+        <div className="px-4 py-2.5 border-b border-border/50 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="text-sm font-semibold">Hareketler — gün gün</div>
+          <div className="text-xs text-muted-foreground">
+            güne tıkla: o günün çekleri · satıra tıkla: fatura ve ürünler
+          </div>
+          {days.length > 1 ? (
+            <button
+              type="button"
+              onClick={() => setAll(!allOpen)}
+              className="ml-auto text-xs font-medium text-primary hover:underline"
+            >
+              {allOpen ? "Tümünü kapat" : "Tümünü aç"}
+            </button>
+          ) : null}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[860px] border-collapse text-sm">
             <tbody>
-              {Array.from(byDay.entries()).map(([day, list]) => {
-                const used = list.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
-                const issued = list
-                  .filter((t) => t.amount < 0)
-                  .reduce((s, t) => s + Math.abs(t.amount), 0);
+              {days.map((d, index) => {
+                const open = isDayOpen(d.date, index);
+                const singles = d.rows.length - d.pairs;
                 return [
-                  <tr key={`h-${day}`} className="bg-slate-900 text-slate-100">
-                    <td colSpan={6} className="px-4 py-2 text-xs font-semibold">
-                      {fmtDateTr(day)} {weekday(day)}
-                      <span className="ml-3 font-normal text-slate-300">
-                        {used > 0 ? `kullanılan ${fmt(used)}` : ""}
-                        {used > 0 && issued > 0 ? " · " : ""}
-                        {issued > 0 ? `düzenlenen −${fmt(issued)}` : ""}
-                      </span>
+                  <tr
+                    key={`h-${d.date}`}
+                    className="border-b border-border/50 bg-muted/50 cursor-pointer hover:bg-muted"
+                    onClick={() => setDayOpen((s) => ({ ...s, [d.date]: !open }))}
+                    aria-expanded={open}
+                  >
+                    <td colSpan={6} className="px-4 py-2">
+                      <div className="flex items-center gap-3 text-[13px]">
+                        {open ? (
+                          <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                        )}
+                        <span className="font-semibold w-44 shrink-0">
+                          {fmtDateTr(d.date)} {weekday(d.date)}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {d.pairs > 0 ? `${d.pairs} çek aynı gün kullanıldı` : ""}
+                          {d.pairs > 0 && singles > 0 ? " · " : ""}
+                          {singles > 0 ? (
+                            <span className="font-medium text-foreground">{singles} ayrı hareket</span>
+                          ) : null}
+                        </span>
+                        <span className="ml-auto flex items-center gap-4 tabular-nums">
+                          {d.used > 0 ? (
+                            <span className="text-emerald-700">kullanılan {fmt(d.used)}</span>
+                          ) : null}
+                          {d.issued > 0 ? (
+                            <span className="text-rose-700">düzenlenen −{fmt(d.issued)}</span>
+                          ) : null}
+                        </span>
+                      </div>
                     </td>
                   </tr>,
-                  ...list.map((t) => {
-                    const isOpen = !!expanded[t.id];
-                    const hasDetail = t.matches.length > 0;
-                    return [
-                      <tr
-                        key={t.id}
-                        className={`border-b border-border/40 ${
-                          hasDetail ? "cursor-pointer hover:bg-muted/40" : ""
-                        }`}
-                        onClick={() =>
-                          hasDetail && setExpanded((e) => ({ ...e, [t.id]: !e[t.id] }))
-                        }
-                      >
-                        <td className="px-4 py-2 text-xs text-muted-foreground w-14">
-                          {t.time ?? ""}
-                        </td>
-                        <td className="px-4 py-2 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5 text-xs">
-                            <span
-                              className={`h-2 w-2 rounded-full ${storeDot(
-                                t.store_name ?? t.store_code
-                              )}`}
-                            />
-                            {t.store_name ?? t.store_code ?? "—"}
-                          </span>
-                        </td>
-                        <td className="px-4 py-2">
-                          <span className="inline-flex items-center gap-1.5">
-                            <User className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                            <span className="truncate max-w-56">
-                              {t.customer_name ?? t.customer_code ?? "—"}
-                            </span>
-                          </span>
-                        </td>
-                        <td className="px-4 py-2">
-                          <span
-                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                              t.amount > 0
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-rose-50 text-rose-700"
+                  ...(open
+                    ? d.rows.map((row) => {
+                        const pair = row.kind === "pair";
+                        const t = pair ? row.use : row.txn;
+                        const detailTxns = pair ? [row.issue, row.use] : [row.txn];
+                        const hasDetail = detailTxns.some((x) => x.matches.length > 0);
+                        const isOpen = !!expanded[row.key];
+                        return [
+                          <tr
+                            key={row.key}
+                            className={`border-b border-border/40 ${
+                              hasDetail ? "cursor-pointer hover:bg-muted/40" : ""
                             }`}
+                            onClick={() =>
+                              hasDetail && setExpanded((e) => ({ ...e, [row.key]: !e[row.key] }))
+                            }
                           >
-                            {t.amount > 0 ? "Kullanıldı" : "Düzenlendi"}
-                          </span>
-                        </td>
-                        <td
-                          className={`px-4 py-2 text-right tabular-nums font-semibold ${
-                            t.amount > 0 ? "text-emerald-700" : "text-rose-700"
-                          }`}
-                        >
-                          {t.amount > 0 ? "+" : "−"}
-                          {fmt(Math.abs(t.amount))}
-                        </td>
-                        <td className="px-4 py-2 text-xs font-mono whitespace-nowrap" title={t.serial ?? ""}>
-                          {shortSerial(t.serial)}
-                          {hasDetail ? (
-                            <span className="ml-2 text-muted-foreground">
-                              {isOpen ? (
-                                <ChevronDown className="inline h-3.5 w-3.5" />
-                              ) : (
-                                <ChevronRight className="inline h-3.5 w-3.5" />
-                              )}
-                            </span>
-                          ) : null}
-                        </td>
-                      </tr>,
-                      isOpen && hasDetail ? (
-                        <tr key={`${t.id}-d`} className="border-b border-border/40 bg-muted/20">
-                          <td colSpan={6} className="px-6 py-3">
-                            <div className="space-y-2">
-                              {t.matches.map((m) => (
-                                <div key={m.ref} className="text-xs">
-                                  <div className="font-medium mb-1">
-                                    Fatura {m.ref}
-                                    {m.is_return ? (
-                                      <span className="ml-2 rounded-full bg-rose-50 text-rose-700 px-2 py-0.5 text-[10px]">
-                                        İade
-                                      </span>
-                                    ) : null}
-                                    {m.approx ? (
-                                      <span className="ml-2 rounded-full bg-amber-50 text-amber-700 px-2 py-0.5 text-[10px]">
-                                        tahmini eşleşme (aynı müşteri, aynı gün)
-                                      </span>
-                                    ) : null}
-                                    {m.salesperson ? (
-                                      <span className="ml-2 text-muted-foreground">
-                                        satıcı: {m.salesperson}
-                                      </span>
-                                    ) : null}
-                                    <span className="ml-2 tabular-nums font-semibold">
-                                      {fmt(m.net)}
-                                    </span>
-                                  </div>
-                                  <ul className="space-y-0.5 text-muted-foreground">
-                                    {m.items.map((it, i) => (
-                                      <li key={i} className="flex justify-between gap-4">
-                                        <span className="truncate">
-                                          {it.qty !== 1 ? `${it.qty}× ` : ""}
-                                          {it.desc}
-                                        </span>
-                                        <span className="tabular-nums shrink-0">{fmt(it.net)}</span>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              ))}
-                            </div>
-                          </td>
-                        </tr>
-                      ) : null,
-                    ];
-                  }),
+                            <td className="pl-11 pr-4 py-1.5 text-xs text-muted-foreground w-28 whitespace-nowrap tabular-nums">
+                              {pair && row.issue.time && row.use.time && row.issue.time !== row.use.time
+                                ? `${row.issue.time} → ${row.use.time}`
+                                : (t.time ?? "")}
+                            </td>
+                            <td className="px-4 py-1.5 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1.5 text-xs">
+                                <span
+                                  className={`h-2 w-2 rounded-full ${storeDot(
+                                    t.store_name ?? t.store_code
+                                  )}`}
+                                />
+                                {t.store_name ?? t.store_code ?? "—"}
+                              </span>
+                            </td>
+                            <td className="px-4 py-1.5">
+                              <span className="inline-flex items-center gap-1.5">
+                                <User className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                                <span className="truncate max-w-56">
+                                  {t.customer_name ?? t.customer_code ?? "—"}
+                                </span>
+                              </span>
+                            </td>
+                            <td className="px-4 py-1.5">
+                              <span
+                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                                  pair
+                                    ? "bg-slate-100 text-slate-700"
+                                    : t.amount > 0
+                                      ? "bg-emerald-50 text-emerald-700"
+                                      : "bg-rose-50 text-rose-700"
+                                }`}
+                              >
+                                {pair
+                                  ? "Düzenlendi, aynı gün kullanıldı"
+                                  : t.amount > 0
+                                    ? "Kullanıldı"
+                                    : "Düzenlendi"}
+                              </span>
+                            </td>
+                            <td
+                              className={`px-4 py-1.5 text-right tabular-nums font-semibold ${
+                                pair
+                                  ? "text-foreground"
+                                  : t.amount > 0
+                                    ? "text-emerald-700"
+                                    : "text-rose-700"
+                              }`}
+                            >
+                              {pair ? "" : t.amount > 0 ? "+" : "−"}
+                              {fmt(Math.abs(t.amount))}
+                            </td>
+                            <td className="px-4 py-1.5 text-xs font-mono whitespace-nowrap" title={t.serial ?? ""}>
+                              {shortSerial(t.serial)}
+                              {hasDetail ? (
+                                <span className="ml-2 text-muted-foreground">
+                                  {isOpen ? (
+                                    <ChevronDown className="inline h-3.5 w-3.5" />
+                                  ) : (
+                                    <ChevronRight className="inline h-3.5 w-3.5" />
+                                  )}
+                                </span>
+                              ) : null}
+                            </td>
+                          </tr>,
+                          isOpen && hasDetail ? (
+                            <tr key={`${row.key}-d`} className="border-b border-border/40 bg-muted/20">
+                              <td colSpan={6} className="pl-11 pr-6 py-3">
+                                <TxnDetail txns={detailTxns} />
+                              </td>
+                            </tr>
+                          ) : null,
+                        ];
+                      })
+                    : []),
                 ];
               })}
             </tbody>
           </table>
         </div>
+        {olderDays > 0 ? (
+          <button
+            type="button"
+            onClick={() => setShowAllDays(true)}
+            className="w-full border-t border-border/50 px-4 py-2.5 text-left text-xs font-medium text-primary hover:bg-muted/40"
+          >
+            Daha eski {olderDays} günü göster
+          </button>
+        ) : null}
       </CardContent>
     </Card>
   );
