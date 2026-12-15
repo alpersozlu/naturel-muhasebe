@@ -54,3 +54,8 @@ salt okunur uca (`/api/jobs/kolayik`) yönlenir (anahtar yalnız Vercel'de).
   dönüp `location/top/self/parent/frames/process/console/setTimeout...` dışındakileri üzerine yaz;
   ayrıca `ResizeObserver` ve `scrollIntoView` / `hasPointerCapture` / `setPointerCapture` /
   `releasePointerCapture` saplamaları gerekir.
+- `excel-masraf-ara.py` — ESKİ AY FATURASI hangi mağazanın? (sahibi, 09.12.2026). Bir aya yüklenen
+  fatura başka aya aitse ve o tarihte mağaza masrafı sistemde yoksa (mağaza masrafları sistemde
+  ancak Eylül 2026'dan, Mağusa Ekim'den başlar) sahibinin günlük Excel'inde tarih + tutarla arar:
+  `python3 scripts/dev/excel-masraf-ara.py 2026-04-12 22500` · ayın dökümü `--dok 2026-04`.
+  Bulunursa o mağazanın, bulunmazsa şirket faturası (÷7). Yalnız okur.

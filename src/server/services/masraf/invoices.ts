@@ -1,7 +1,8 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
-import type { PrismaClient } from "@prisma/client";
-import { deleteFromStorage, downloadFromStorage, uploadBufferToStorage } from "@/server/services/storage";
+import type { ExpenseCategory, PrismaClient } from "@prisma/client";
+import { TRPCError } from "@trpc/server";
+import { buildUploadPath, deleteFromStorage, downloadFromStorage, uploadBufferToStorage } from "@/server/services/storage";
 import { reconcileExpenseAmount } from "@/server/services/ocr/expense-amount";
 import { parseExpense } from "@/server/services/ocr/parsers/expense";
 import { resolveDocumentDate } from "@/server/services/ocr/resolve-doc-date";
@@ -339,4 +340,112 @@ export async function relinkInvoicesForExpense(prisma: PrismaClient, expenseId: 
   } catch (e) {
     console.error("[masraf] relinkInvoicesForExpense failed", e instanceof Error ? e.message : e);
   }
+}
+
+/**
+ * FATURAYI MAĞAZANIN KASA MASRAFINA YAZ (sahibi, 15.12.2026 — Mavi Güzelyurt
+ * 22–26.11.2026: mağaza teknik aksaklıkta günleri yükleyemedi; faturalar
+ * sahibinin fotoğrafları arasındaydı ve günlük Excel'inde o günün masrafı olarak
+ * yazılıydı). Mağaza faturayı kendisi yüklemiş gibi kayıt açılır: Upload (tür
+ * expense, dosya = fotoğrafın JPEG kopyası, "Elle giriş") + Expense; fotoğraf
+ * "mağaza faturası" olur ve ÷7'den çıkar; gün doğrulaması yeniden hesaplanır.
+ * Kilitli güne yazmaz — önce kilit açılır.
+ */
+export async function bookInvoiceToStore(
+  prisma: PrismaClient,
+  opts: { invoiceId: string; storeId: string; date: string; category: ExpenseCategory; userId: string; userName: string }
+): Promise<{ id: string; expense_id: string; upload_id: string; daily_record_id: string }> {
+  const inv = await prisma.masrafInvoice.findUnique({ where: { id: opts.invoiceId } });
+  if (!inv || inv.deleted_at) throw new TRPCError({ code: "NOT_FOUND", message: "Fatura fotoğrafı bulunamadı." });
+  if (inv.matched_expense_id) throw new TRPCError({ code: "CONFLICT", message: "Bu fatura zaten bir mağaza masrafına bağlı." });
+  if (inv.amount_try == null || Number(inv.amount_try) <= 0) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Faturanın tutarı okunmamış — önce tutarı düzeltin." });
+  }
+  const { getOrCreateDailyRecord } = await import("@/server/services/daily-record");
+  const dr = await getOrCreateDailyRecord(prisma, opts.storeId, opts.date);
+  if (dr.status === "locked") throw new TRPCError({ code: "BAD_REQUEST", message: "Gün kilitli — önce kilidi açın." });
+
+  const amountTry = Number(inv.amount_try);
+  const expenseDate = inv.expense_date ?? utc(opts.date);
+  const same = await prisma.expense.findFirst({
+    where: { daily_record: { store_id: opts.storeId }, expense_date: expenseDate, amount_try: inv.amount_try, ...(inv.document_no ? { document_no: inv.document_no } : {}) },
+    select: { id: true },
+  });
+  if (same) throw new TRPCError({ code: "CONFLICT", message: "Bu mağazada aynı tarih ve tutarda bir masraf zaten var — onu bağlayın." });
+
+  // Fotoğrafın kopyası: mağaza ekranı HEIC gösteremez → JPEG. PDF olduğu gibi kalır.
+  let buffer = await downloadFromStorage(inv.storage_path);
+  let mimeType = inv.mime_type;
+  if (mimeType !== "application/pdf") {
+    if (mimeType === "image/heic" || mimeType === "image/heif") {
+      const { default: convertHeic } = await import("heic-convert");
+      buffer = Buffer.from(await convertHeic({ buffer: buffer as unknown as ArrayBufferLike, format: "JPEG", quality: 0.92 }));
+    }
+    const { default: sharp } = await import("sharp");
+    buffer = await sharp(buffer).rotate().resize({ width: 2200, height: 2200, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+    mimeType = "image/jpeg";
+  }
+  const path = buildUploadPath({ storeId: opts.storeId, dailyRecordId: dr.id, type: "expense", mimeType });
+  await uploadBufferToStorage({ path, buffer, mimeType });
+
+  const amount = inv.amount_original != null ? Number(inv.amount_original) : amountTry;
+  const vat = inv.vat_rate != null ? Number(inv.vat_rate) : null;
+  const upload = await prisma.upload.create({
+    data: {
+      daily_record_id: dr.id,
+      type: "expense",
+      file_url: path,
+      file_hash: createHash("sha256").update(buffer).digest("hex"),
+      mime_type: mimeType,
+      file_size_bytes: buffer.length,
+      uploaded_by: opts.userId,
+      status: "confirmed",
+      user_meta_json: {
+        expense_category: opts.category,
+        manual_expense: true,
+        masraf_invoice_id: inv.id,
+        reason: "Sahibinin fatura fotoğrafından mağazanın masrafına yazıldı (mağaza yükleyemedi)",
+        entered_by: opts.userId,
+        entered_by_name: opts.userName,
+      },
+      parsed_data_json: {
+        is_expense: true,
+        vendor: inv.vendor,
+        document_no: inv.document_no,
+        expense_date: iso(expenseDate),
+        amount,
+        currency: inv.currency,
+        category: opts.category,
+        description: inv.description,
+        vat_rate: vat,
+        vat_included: true,
+        manual: true,
+      },
+      expense: {
+        create: {
+          daily_record_id: dr.id,
+          category: opts.category,
+          vendor: inv.vendor,
+          document_no: inv.document_no,
+          amount,
+          currency: inv.currency,
+          amount_try: amountTry,
+          fx_rate_used: inv.fx_rate != null ? Number(Number(inv.fx_rate).toFixed(4)) : null,
+          expense_date: expenseDate,
+          description: inv.description,
+          vat_rate: vat,
+          user_corrected: true,
+        },
+      },
+    },
+    include: { expense: { select: { id: true } } },
+  });
+  const expenseId = upload.expense!.id;
+  await prisma.masrafInvoice.update({
+    where: { id: inv.id },
+    data: { classification: "store", matched_expense_id: expenseId, match_method: "manual", match_score: 1, duplicate_of_id: null, decided_by: opts.userId, ocr_status: "done", ocr_error: null },
+  });
+  const { computeDay, persistVerification } = await import("@/server/services/verification/compute");
+  await persistVerification(prisma, dr.id, await computeDay(prisma, dr.id));
+  return { id: inv.id, expense_id: expenseId, upload_id: upload.id, daily_record_id: dr.id };
 }

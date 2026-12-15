@@ -1164,7 +1164,7 @@ export const dailyRecordRouter = router({
       }
       const now = new Date();
       const by = ctx.user.full_name ?? ctx.user.email;
-      return ctx.prisma.dailyRecord.update({
+      const locked = await ctx.prisma.dailyRecord.update({
         where: { id: dr.id },
         data: {
           status: "locked",
@@ -1176,5 +1176,14 @@ export const dailyRecordRouter = router({
           reconciliation_notes_by: ctx.user.id,
         },
       });
+      // Rakamları elle girilmiş gün (elle özet + sayım, 15.12.2026): kilitlenirken
+      // doğrulama son haliyle kaydedilir — sayım ve peşin ödeme girişleri kaydı
+      // yenilemez, kilit de yenilemezse analizler eski farkı gösterir.
+      const hasSummary = await ctx.prisma.storeSummary.findUnique({ where: { daily_record_id: dr.id }, select: { id: true } });
+      if (hasSummary) {
+        const result = await computeDay(ctx.prisma, dr.id);
+        await persistVerification(ctx.prisma, dr.id, result);
+      }
+      return locked;
     }),
 });

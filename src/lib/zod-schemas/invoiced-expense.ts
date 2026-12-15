@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EXPENSE_CATEGORIES } from "@/lib/zod-schemas/budget";
 
 export const MASRAF_KATEGORI_KEYS = [
   "ISCI",
@@ -83,6 +84,16 @@ export const masrafPhotoUpdateSchema = z.object({
   note: z.string().trim().max(500).nullable().optional(),
 });
 export const masrafPhotoLinkSchema = z.object({ id: z.string().uuid(), expense_id: z.string().uuid() });
+/**
+ * Sahibinin fatura fotoğrafını bir mağazanın o günkü KASA masrafına yaz
+ * (invoicedExpense.photosToStore — mağaza faturayı yükleyemediyse).
+ */
+export const masrafPhotoToStoreSchema = z.object({
+  id: z.string().uuid(),
+  store_id: z.string().uuid(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  category: z.enum(EXPENSE_CATEGORIES),
+});
 
 /** Kasa kalemleri (mağaza masrafı / faturasız peşin ödeme) — ay listesi + kategori düzeltme. */
 export const masrafCashItemsSchema = z.object({ year, month, brand: z.enum(MASRAF_BRAND_OPTIONS).optional() });

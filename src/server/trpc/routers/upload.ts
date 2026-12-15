@@ -7,6 +7,7 @@ import {
   manualBankReceiptSchema,
   manualChequeSchema,
   manualZReportSchema,
+  manualStoreSummarySchema,
   uploadCreateSchema,
   uploadIdSchema,
   uploadFixExpenseAmountSchema,
@@ -328,6 +329,106 @@ export const uploadRouter = router({
               gross_sales_try: input.amount,
               net_sales_try: input.amount,
               content_fingerprint: fingerprint,
+              user_corrected: true,
+            },
+          },
+        },
+      });
+      const result = await computeDay(ctx.prisma, dr.id);
+      await persistVerification(ctx.prisma, dr.id, result);
+      return { id: upload.id, difference: result.difference, status: result.status };
+    }),
+
+  /**
+   * ELLE MAĞAZA ÖZETİ (yalnız yönetici). Günün hiçbir belgesi yüklenemediğinde
+   * (sahibi, 15.12.2026 — Mavi Güzelyurt 22–26.11.2026: "teknik aksaklıklardan
+   * dolayı yüklenemedi, Excel'den not aldım, görselsiz istatistik için rakamlı
+   * olacak") özetin rakamları buraya girilir. Elle Z / elle POS ile aynı kalıp:
+   * Upload (tür store_summary, durum confirmed, dosya = kaynağı yazan küçük bir
+   * görsel) + StoreSummary satırı; gün doğrulaması yeniden hesaplanır. Bir güne
+   * tek özet. Mağaza ekranında düğmesi yoktur — istisna, yönetici kararıyla girilir.
+   */
+  addManualStoreSummary: withAudit("Upload")
+    .input(manualStoreSummarySchema)
+    .mutation(async ({ ctx, input }) => {
+      const dr = await getOrCreateDailyRecord(ctx.prisma, input.store_id, input.date);
+      if (dr.merge_group_id || dr.cumulative_prev_id) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Gün bir birleşmenin içinde — elle özet tek güne girilir." });
+      }
+      const existing = await ctx.prisma.storeSummary.findUnique({ where: { daily_record_id: dr.id }, select: { id: true } });
+      if (existing) throw new TRPCError({ code: "CONFLICT", message: "Bu günün mağaza özeti zaten var." });
+
+      const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const tl = (n: number) => n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const dmy = input.date.split("-").reverse().join(".");
+      const who = ctx.user.full_name ?? ctx.user.email;
+      const stamp = new Date().toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" });
+      const rows: [string, number][] = [
+        ["Nakit", input.cash_sales],
+        ["Kredi kartı", input.credit_card_total],
+        ["Kartuş puan", input.loyalty_points_total],
+        ["Alışveriş çeki", input.shopping_voucher_total],
+        ["Havale", input.wire_transfer_total],
+      ];
+      const shown = rows.filter(([, v]) => v > 0);
+      // Kaynak satırı çerçeveye sığsın: iki satıra bölünür (tek satırda 66 harften sonrası taşıyordu).
+      const source = input.note;
+      const lines = shown
+        .map(([label, v], i) => `<text x="60" y="${250 + i * 40}" font-family="Helvetica, Arial, sans-serif" font-size="28" fill="#111827">${label}: ${tl(v)} ₺</text>`)
+        .join("\n");
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620">
+<rect width="900" height="620" fill="#fffbeb"/><rect x="24" y="24" width="852" height="572" fill="none" stroke="#d97706" stroke-width="4" stroke-dasharray="14 10"/>
+<text x="60" y="100" font-family="Helvetica, Arial, sans-serif" font-size="40" font-weight="700" fill="#92400e">ELLE GİRİLEN MAĞAZA ÖZETİ</text>
+<text x="60" y="150" font-family="Helvetica, Arial, sans-serif" font-size="24" fill="#78350f">Özetin fotoğrafı yok — rakamlar yönetici tarafından girildi</text>
+<text x="60" y="200" font-family="Helvetica, Arial, sans-serif" font-size="30" fill="#111827">Tarih: ${dmy}</text>
+${lines}
+<text x="60" y="${270 + shown.length * 40}" font-family="Helvetica, Arial, sans-serif" font-size="44" font-weight="700" fill="#065f46">Satış toplamı: ${tl(input.sales_total)} ₺</text>
+<text x="60" y="512" font-family="Helvetica, Arial, sans-serif" font-size="22" fill="#374151">Kaynak: ${esc(source.slice(0, 66))}</text>
+<text x="60" y="542" font-family="Helvetica, Arial, sans-serif" font-size="22" fill="#374151">${esc(source.slice(66, 140))}</text>
+<text x="60" y="576" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#6b7280">Giren: ${esc(who)} · ${stamp}</text>
+</svg>`;
+      const { default: sharp } = await import("sharp");
+      const buffer = await sharp(Buffer.from(svg, "utf-8"), { density: 144 }).png().toBuffer();
+      const file_hash = createHash("sha256").update(buffer).digest("hex");
+      const path = buildUploadPath({ storeId: input.store_id, dailyRecordId: dr.id, type: "store_summary", mimeType: "image/png" });
+      await uploadBufferToStorage({ path, buffer, mimeType: "image/png" });
+
+      const day = new Date(`${input.date}T00:00:00.000Z`);
+      // Özette hiç olmayan kalem OCR'da boş kalır (0 değil) — elle girişte de öyle.
+      const orNull = (n: number) => (n > 0 ? n : null);
+      const figures = {
+        sales_total: input.sales_total,
+        cash_sales: input.cash_sales,
+        credit_card_total: input.credit_card_total,
+        loyalty_points_total: input.loyalty_points_total,
+        shopping_voucher_total: orNull(input.shopping_voucher_total),
+        wire_transfer_total: orNull(input.wire_transfer_total),
+      };
+      const upload = await ctx.prisma.upload.create({
+        data: {
+          daily_record_id: dr.id,
+          type: "store_summary",
+          file_url: path,
+          file_hash,
+          mime_type: "image/png",
+          file_size_bytes: buffer.length,
+          uploaded_by: ctx.user.id,
+          status: "confirmed",
+          user_meta_json: { manual_summary: true, reason: input.note, entered_by: ctx.user.id, entered_by_name: who },
+          parsed_data_json: { ...figures, currency: "TRY", period_start: input.date, period_end: input.date, manual: true },
+          store_summary: {
+            create: {
+              daily_record_id: dr.id,
+              ...figures,
+              currency: "TRY",
+              sales_total_try: input.sales_total,
+              cash_sales_try: input.cash_sales,
+              credit_card_total_try: input.credit_card_total,
+              loyalty_points_total_try: input.loyalty_points_total,
+              shopping_voucher_total_try: figures.shopping_voucher_total,
+              wire_transfer_total_try: figures.wire_transfer_total,
+              period_start: day,
+              period_end: day,
               user_corrected: true,
             },
           },

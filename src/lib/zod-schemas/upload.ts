@@ -137,6 +137,35 @@ export const manualZReportSchema = z.object({
   note: z.string().trim().min(5, "Nedenini yazın (ör. Z fotoğrafı alınamadı, kim bildirdi)").max(500),
 });
 
+/**
+ * Yönetici: fotoğrafı hiç alınamayan günün MAĞAZA ÖZETİNİ rakamlarıyla elle girer
+ * (upload.addManualStoreSummary — sahibi, 15.12.2026, Mavi Güzelyurt 22–26.11.2026:
+ * teknik aksaklıkta gün yüklenemedi, rakamlar sahibinin günlük Excel'inden).
+ * Kalemler toplamı satış toplamını vermelidir (kuruş payı 0,05).
+ */
+export const manualStoreSummarySchema = z
+  .object({
+    store_id: z.string().uuid(),
+    date: dateOnly,
+    sales_total: z.number().finite().positive("Satış toplamı 0'dan büyük olmalı").max(100_000_000),
+    cash_sales: z.number().finite().min(0).max(100_000_000),
+    credit_card_total: z.number().finite().min(0).max(100_000_000),
+    loyalty_points_total: z.number().finite().min(0).max(100_000_000).default(0),
+    shopping_voucher_total: z.number().finite().min(0).max(100_000_000).default(0),
+    wire_transfer_total: z.number().finite().min(0).max(100_000_000).default(0),
+    note: z.string().trim().min(5, "Kaynağı yazın (ör. sahibinin günlük Excel'i, neden fotoğraf yok)").max(500),
+  })
+  .superRefine((v, ctx) => {
+    const sum = v.cash_sales + v.credit_card_total + v.loyalty_points_total + v.shopping_voucher_total + v.wire_transfer_total;
+    if (Math.abs(sum - v.sales_total) > 0.05) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sales_total"],
+        message: `Nakit + Kredi Kartı + Kartuş + Alışveriş Çeki + Havale = ${sum.toFixed(2)}, satış toplamı ${v.sales_total.toFixed(2)} — tutmuyor`,
+      });
+    }
+  });
+
 /** Yönetici: okunamayan fatura tutarını elle verip yüklemeyi yeniden okut (upload.fixExpenseAmount). */
 export const uploadFixExpenseAmountSchema = z.object({
   id: z.string().uuid(),

@@ -6,7 +6,7 @@ import { parseInvoicedExcel } from "@/server/services/masraf/parse-invoiced";
 import { faturaliDagitim, masrafMatrix } from "@/server/services/masraf/dagitim";
 import { buildMaviReport } from "@/server/services/masraf/mavi-report";
 import { buildMaviMasraflarExcel } from "@/server/services/exports/excel/mavi-masraflar";
-import { classifyInvoice, invoicePhotoPath, readInvoice, registerUploadedInvoice, rematchMonth, storeInvoiceFiles } from "@/server/services/masraf/invoices";
+import { bookInvoiceToStore, classifyInvoice, invoicePhotoPath, readInvoice, registerUploadedInvoice, rematchMonth, storeInvoiceFiles } from "@/server/services/masraf/invoices";
 import { masrafCashItems } from "@/server/services/masraf/cash-items";
 import { createSignedReadUrl, createSignedUploadTarget, deleteFromStorage } from "@/server/services/storage";
 import { categorizeExpense } from "@/lib/masraf/categorize";
@@ -23,6 +23,7 @@ import {
   masrafPhotoListSchema,
   masrafPhotoUpdateSchema,
   masrafPhotoLinkSchema,
+  masrafPhotoToStoreSchema,
   masrafCashItemsSchema,
   masrafCashCategorySchema,
   masrafManualSetSchema,
@@ -407,6 +408,21 @@ export const invoicedExpenseRouter = router({
       data: { classification: "store", matched_expense_id: ex.id, match_method: "manual", match_score: 1, duplicate_of_id: null, decided_by: ctx.user.id, ocr_status: "done", ocr_error: null },
     });
   }),
+
+  /**
+   * Faturayı bir mağazanın o günkü kasa masrafına yaz (mağaza yükleyemediyse):
+   * masraf kaydını açar, fotoğrafı ona bağlar. Bkz. bookInvoiceToStore.
+   */
+  photosToStore: photoAudited.input(masrafPhotoToStoreSchema).mutation(({ ctx, input }) =>
+    bookInvoiceToStore(ctx.prisma, {
+      invoiceId: input.id,
+      storeId: input.store_id,
+      date: input.date,
+      category: input.category,
+      userId: ctx.user.id,
+      userName: ctx.user.full_name ?? ctx.user.email,
+    })
+  ),
 
   /** Mağazanın o aya yakın masraf kayıtları (elle bağlama için aday listesi). */
   photosCandidates: adminProcedure.input(masrafPhotoIdSchema).query(async ({ ctx, input }) => {

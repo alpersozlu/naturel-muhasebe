@@ -13,6 +13,15 @@ import { canonicalBankName } from "./bank-names";
  */
 export const OPTIMUM_BANKS = ["Yapı Kredi", "Koopbank"] as const;
 
+/**
+ * Fotoğrafsız, rakamı elle girilmiş günün POS toplamı (sahibi, 15.12.2026 — Mavi
+ * Güzelyurt 22–26.11 ve Derimod Mağusa 24 + 26.11.2026): sahibinin Excel'inde yalnız
+ * VISA toplamı vardır, banka kırılımı yoktur. Bu ad taşıyan fiş kurala GİRMEZ —
+ * hangi cihazdan geçtiği bilinmeyen tutar "diğer banka" sayılıp günü "Optimum
+ * düşük" göstermesin.
+ */
+export const UNSPLIT_BANK = "Banka ayrımı yok";
+
 export function isOptimumBank(bankNameRaw: string | null | undefined): boolean {
   return (OPTIMUM_BANKS as readonly string[]).includes(canonicalBankName(bankNameRaw));
 }
@@ -45,6 +54,7 @@ export function optimumShareOf(slips: SlipLike[]): OptimumShare {
   const byBank = new Map<string, number>();
   for (const s of slips) {
     const name = canonicalBankName(s.bank_name);
+    if (name === UNSPLIT_BANK) continue;
     byBank.set(name, (byBank.get(name) ?? 0) + amountOf(s.net_amount_try));
   }
   const banks = Array.from(byBank.entries())

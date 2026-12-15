@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOptimumBank, optimumShareOf } from "@/lib/optimum-share";
+import { isOptimumBank, optimumShareOf, UNSPLIT_BANK } from "@/lib/optimum-share";
 
 // Sahibi 29.10.2026: Optimum cihazı (Yapı Kredi + Koopbank) toplamı diğer bankalardan fazla olmalı.
 describe("Optimum payı", () => {
@@ -27,5 +27,17 @@ describe("Optimum payı", () => {
     expect(optimumShareOf([{ bank_name: "Yapı Kredi", net_amount_try: 10 }, { bank_name: "İş Bankası", net_amount_try: 90 }]).share).toBe(0.1);
     expect(optimumShareOf([]).status).toBe("no_pos");
     expect(optimumShareOf([{ bank_name: "Yapı Kredi", net_amount_try: 500 }]).status).toBe("ok");
+  });
+  it("banka kırılımı bilinmeyen elle POS toplamı kurala girmez (fotoğrafsız gün, 15.12.2026)", () => {
+    const only = optimumShareOf([{ bank_name: UNSPLIT_BANK, net_amount_try: 61045 }]);
+    expect(only.status).toBe("no_pos");
+    expect(only.other).toBe(0);
+    const mixed = optimumShareOf([
+      { bank_name: UNSPLIT_BANK, net_amount_try: 50000 },
+      { bank_name: "Yapı Kredi", net_amount_try: 3000 },
+      { bank_name: "İş Bankası", net_amount_try: 1000 },
+    ]);
+    expect(mixed.status).toBe("ok");
+    expect(mixed.total).toBe(4000);
   });
 });
