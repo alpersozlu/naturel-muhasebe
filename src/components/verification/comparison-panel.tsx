@@ -11,6 +11,7 @@ import {
   CreditCard,
 } from "lucide-react";
 import { fmt } from "./types";
+import { farkTone } from "./fark-tone";
 
 /**
  * Günün mutabakat dökümü (Doğrulama Sistemi, gün kartı açılınca):
@@ -132,7 +133,7 @@ export function ComparisonPanel({
                   ) : null}
                 </div>
                 <div className="col-span-2 text-right text-sm tabular-nums">
-                  <FarkCell diff={row.difference} matches={row.matches} />
+                  <FarkCell diff={row.difference} />
                 </div>
                 <div className="col-span-1 text-right">
                   {row.matches && z?.pos_short ? (
@@ -495,30 +496,15 @@ function PayCompareRow({
   );
 }
 
-export function FarkCell({ diff, matches }: { diff: number; matches: boolean }) {
-  // Konvansiyon: docs − summary
-  //   pozitif → elimizdeki belge özetten fazla (fazla)
-  //   negatif → belge özetten az (eksik)
-  //   |diff| ≤ tolerans (matches=true) → 0,00 (yeşil, eşleşti)
+export function FarkCell({ diff }: { diff: number }) {
+  // Konvansiyon: docs − summary → pozitif = fazla (yeşil), negatif = eksik (kırmızı).
+  // Renk yalnız işaret ve büyüklükten gelir; fark büyüdükçe koyulaşır (fark-tone.ts).
   if (Math.abs(diff) < 0.01) {
-    return <span className="text-emerald-600">0,00 ₺</span>;
+    return <span className={farkTone(0)}>0,00 ₺</span>;
   }
-  if (matches) {
-    // Tolerans içinde ama sıfır değil — yeşil ama "minor"
-    const positive = diff > 0;
-    return (
-      <span className="text-emerald-600 font-medium">
-        {positive ? "+" : ""}
-        {fmt(diff)} ₺
-      </span>
-    );
-  }
-  // Tolerans dışı: pozitif = fazla (amber), negatif = eksik (rose)
-  const positive = diff > 0;
-  const tone = positive ? "text-amber-700" : "text-rose-700";
   return (
-    <span className={`${tone} font-medium`}>
-      {positive ? "+" : ""}
+    <span className={farkTone(diff)}>
+      {diff > 0 ? "+" : ""}
       {fmt(diff)} ₺
     </span>
   );

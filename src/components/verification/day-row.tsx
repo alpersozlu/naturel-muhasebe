@@ -275,7 +275,7 @@ function FilledRow({
         <div className="text-left sm:col-span-2 sm:text-right">
           {diff !== null && hasSummary ? (
             <div className="text-sm tabular-nums">
-              <FarkCell diff={diff} matches={verification!.status !== "mismatch"} />
+              <FarkCell diff={diff} />
               <div className="text-[10px] text-muted-foreground">
                 {Math.abs(diff) < 0.01 ? "tam" : verification!.status !== "mismatch" ? "tolerans içinde" : diff < 0 ? "eksik" : "fazla"}
                 {verification!.status === "manual_override" ? " · yönetici onayı" : ""}
