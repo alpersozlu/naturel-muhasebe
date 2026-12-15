@@ -6,6 +6,7 @@ import { trpc } from "@/lib/trpc";
 import { Card, CardContent } from "@/components/ui/card";
 import { ChartSkeleton } from "@/components/shared/skeleton";
 import { useCountUp } from "@/lib/use-count-up";
+import { farkHex, farkTone, FARK_STEPS_MONTH } from "@/components/shared/fark-tone";
 
 const TRY = new Intl.NumberFormat("tr-TR", {
   minimumFractionDigits: 2,
@@ -39,18 +40,13 @@ type Store = {
   days: DayVariance[];
 };
 
-const DEFICIT_COLOR = "#E11D48"; // rose-600
-const SURPLUS_COLOR = "#F59E0B"; // amber-500
-const CLEAN_COLOR = "#10B981"; // emerald-500
-
-function toneFor(net: number): {
-  text: string;
-  bar: string;
-  label: "EKSİK" | "FAZLA" | "TEMİZ";
-} {
-  if (net < -0.5) return { text: "text-rose-700", bar: DEFICIT_COLOR, label: "EKSİK" };
-  if (net > 0.5) return { text: "text-amber-700", bar: SURPLUS_COLOR, label: "FAZLA" };
-  return { text: "text-emerald-700", bar: CLEAN_COLOR, label: "TEMİZ" };
+/**
+ * Ay toplamının rengi — fazla yeşil, eksik kırmızı, büyüdükçe koyu
+ * (shared/fark-tone.ts; ay basamakları 50 / 500 / 5.000 ₺). Turuncu yok.
+ */
+function toneFor(net: number): { text: string; bar: string } {
+  if (Math.abs(net) <= 0.5) return { text: "text-emerald-700", bar: farkHex(0) };
+  return { text: farkTone(net, FARK_STEPS_MONTH), bar: farkHex(net, FARK_STEPS_MONTH) };
 }
 
 export function CashVarianceBlock({
@@ -111,7 +107,7 @@ export function CashVarianceBlock({
               <div className="mt-4 text-xs text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 justify-center lg:justify-start">
                 {stats.deficit > 0 ? (
                   <span>
-                    <span className="text-rose-700 font-medium">
+                    <span className="text-red-600 font-medium">
                       {stats.deficit}
                     </span>{" "}
                     eksik
@@ -119,7 +115,7 @@ export function CashVarianceBlock({
                 ) : null}
                 {stats.surplus > 0 ? (
                   <span>
-                    <span className="text-amber-700 font-medium">
+                    <span className="text-emerald-700 font-medium">
                       {stats.surplus}
                     </span>{" "}
                     fazla
@@ -127,7 +123,7 @@ export function CashVarianceBlock({
                 ) : null}
                 {stats.clean > 0 ? (
                   <span>
-                    <span className="text-emerald-700 font-medium">
+                    <span className="text-foreground font-medium">
                       {stats.clean}
                     </span>{" "}
                     tolerans içinde
@@ -165,7 +161,7 @@ function HeroNumber({ net, tone }: { net: number; tone: string }) {
   const animated = useCountUp(net, 900);
   return (
     <div
-      className={`mt-3 text-4xl lg:text-5xl font-semibold tabular-nums tracking-tight ${tone}`}
+      className={`mt-3 text-4xl lg:text-5xl tabular-nums tracking-tight ${tone}`}
     >
       {animated >= 0 ? "+" : ""}
       {fmt(animated)}
@@ -189,7 +185,7 @@ function BarRow({ store, maxAbs }: { store: Store; maxAbs: number }) {
           />
         ) : null}
       </div>
-      <div className={`col-span-3 text-right tabular-nums font-medium ${t.text}`}>
+      <div className={`col-span-3 text-right tabular-nums ${t.text}`}>
         {abs > 0.5 ? (
           <>
             {store.net_diff > 0 ? "+" : ""}
@@ -247,7 +243,7 @@ function StoreCardApple({
                   {store.brand_name}
                 </span>
               </div>
-              <div className={`text-lg font-semibold tabular-nums ${t.text}`}>
+              <div className={`text-lg tabular-nums ${t.text}`}>
                 {abs > 0.5 ? (
                   <>
                     {store.net_diff > 0 ? "+" : ""}
@@ -312,13 +308,8 @@ function DayDetails({ days }: { days: DayVariance[] }) {
 }
 
 function DayRow({ day }: { day: DayVariance }) {
-  const isDeficit = day.difference < -0.5 && !day.within_tolerance;
-  const isSurplus = day.difference > 0.5 && !day.within_tolerance;
-  const tone = isDeficit
-    ? "text-rose-700"
-    : isSurplus
-      ? "text-amber-700"
-      : "text-muted-foreground";
+  // Günlük fark: fazla yeşil, eksik kırmızı, büyüdükçe koyu (günlük basamaklar).
+  const tone = farkTone(day.difference);
   const sign = day.difference >= 0 ? "+" : "";
   const formatted = new Date(day.date).toLocaleDateString("tr-TR", {
     day: "2-digit",
@@ -329,9 +320,9 @@ function DayRow({ day }: { day: DayVariance }) {
       <div className="col-span-3 sm:col-span-2 text-muted-foreground tabular-nums">
         {formatted}
       </div>
-      <div className={`col-span-3 sm:col-span-2 tabular-nums font-medium ${tone}`}>
+      <div className={`col-span-3 sm:col-span-2 tabular-nums ${tone}`}>
         {day.within_tolerance ? (
-          <span className="text-emerald-600 inline-flex items-center gap-1">
+          <span className="inline-flex items-center gap-1">
             <Check className="h-3 w-3" />
             <span>
               {sign}

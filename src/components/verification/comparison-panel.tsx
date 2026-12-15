@@ -11,7 +11,7 @@ import {
   CreditCard,
 } from "lucide-react";
 import { fmt } from "./types";
-import { farkTone } from "./fark-tone";
+import { farkTone } from "@/components/shared/fark-tone";
 
 /**
  * Günün mutabakat dökümü (Doğrulama Sistemi, gün kartı açılınca):
