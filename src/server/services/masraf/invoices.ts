@@ -8,6 +8,7 @@ import { parseExpense } from "@/server/services/ocr/parsers/expense";
 import { resolveDocumentDate } from "@/server/services/ocr/resolve-doc-date";
 import { convertToTRY } from "@/server/services/fx/kktcmb";
 import { categorizeExpense } from "@/lib/masraf/categorize";
+import { printedRateFromText, tryAtRate } from "@/lib/masraf/printed-rate";
 import { matchInvoiceToExpenses, sameInvoice, type ExpenseCandidate, type InvoiceLike } from "./invoice-match";
 
 /**
@@ -269,6 +270,10 @@ export async function readInvoice(prisma: PrismaClient, id: string) {
     const fx = await convertToTRY(parsed.amount, parsed.currency, dateIso ? utc(dateIso) : new Date());
     const cat = categorizeExpense({ category: parsed.category, vendor: parsed.vendor, description: parsed.description });
     const belongs = cat.category === "KIRA" ? monthFromText(parsed.description) ?? monthFromText(parsed.vendor) : null;
+    // KİRA: faturanın üstünde yazan kur geçerli (günün kuru yalnız yazı yoksa).
+    const printed = cat.category === "KIRA" && fx.converted && fx.rate !== 1 ? printedRateFromText(parsed.description, fx.rate) : null;
+    const rate = printed ?? fx.rate;
+    const amountTry = printed != null ? tryAtRate(parsed.amount, printed) : Math.round(fx.amountTRY * 100) / 100;
     await prisma.masrafInvoice.update({
       where: { id },
       data: {
@@ -280,8 +285,8 @@ export async function readInvoice(prisma: PrismaClient, id: string) {
         expense_date: dateIso ? utc(dateIso) : null,
         amount_original: parsed.amount,
         currency: parsed.currency,
-        fx_rate: fx.converted && fx.rate !== 1 ? fx.rate : null,
-        amount_try: fx.converted ? Math.round(fx.amountTRY * 100) / 100 : null,
+        fx_rate: fx.converted && fx.rate !== 1 ? rate : null,
+        amount_try: fx.converted ? amountTry : null,
         vat_rate: parsed.vat_rate,
         description: parsed.description,
         ocr_category: parsed.category,

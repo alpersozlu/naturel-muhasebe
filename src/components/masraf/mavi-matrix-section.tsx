@@ -30,6 +30,13 @@ const SOURCE_META: Record<string, { label: string; cls: string }> = {
   manual: { label: "Elle", cls: "bg-amber-50 text-amber-700 border-amber-200" },
 };
 
+/**
+ * Kira şirket faturası olarak gelir ama 7'ye BÖLÜNMEZ: tamamı kira mağazasına
+ * yazılır (dagitim.ts). Rozet de öyle desin — "÷7" bu satırda yanlış olur.
+ */
+const sourceLabel = (source: string, rowKey: string): string =>
+  source === "invoiced" && rowKey === "KIRA" ? "Kira faturası · bölünmez" : SOURCE_META[source]?.label ?? source;
+
 function triggerXlsxDownload(base64: string, filename: string): void {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -202,7 +209,7 @@ export function MaviMatrixSection({ year, month, brand }: { year: number; month:
                                       cell
                                         ? Object.keys(SOURCE_META)
                                             .filter((s) => (cell as Record<string, number>)[s])
-                                            .map((s) => `${SOURCE_META[s]!.label}: ${fmt((cell as Record<string, number>)[s]!)}`)
+                                            .map((s) => `${sourceLabel(s, r.key)}: ${fmt((cell as Record<string, number>)[s]!)}`)
                                             .join(" · ")
                                         : month === 0 ? undefined : "elle tutar gir"
                                     }
@@ -221,7 +228,7 @@ export function MaviMatrixSection({ year, month, brand }: { year: number; month:
                             ) : (
                               <span className="inline-flex flex-wrap gap-1">
                                 {srcs.map((s) => (
-                                  <span key={s} className={cn("rounded-full border px-2 py-0.5 text-[10px] font-medium", SOURCE_META[s]?.cls)}>{SOURCE_META[s]?.label ?? s}</span>
+                                  <span key={s} className={cn("rounded-full border px-2 py-0.5 text-[10px] font-medium", SOURCE_META[s]?.cls)}>{sourceLabel(s, r.key)}</span>
                                 ))}
                               </span>
                             )}

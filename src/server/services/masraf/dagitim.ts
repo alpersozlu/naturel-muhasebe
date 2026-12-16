@@ -2,6 +2,7 @@ import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import { categorizeExpense, categorizeMasraf, type MasrafKategori } from "@/lib/masraf/categorize";
 import { getMasrafBrand, brandCodeFromName, rowKeyOf, type MasrafBrand } from "@/lib/masraf/brands";
+import { kiraPeriod } from "@/lib/masraf/kira-period";
 import { computeFromLine, lineInclude } from "@/server/services/payroll/period";
 
 /**
@@ -12,7 +13,9 @@ import { computeFromLine, lineInclude } from "@/server/services/payroll/period";
  *    fatura fotoğrafları (MasrafInvoice, classification=company). Kategoride aylık
  *    toplanır → ÷7 (toplam şirket mağazası) → markanın her mağazasına EŞİT pay.
  *    MARKET: ÷7 → her mağaza payı ½ TEMİZLİK + ½ YEMEK. KİRA: 7'ye bölünmez, markanın
- *    kira mağazasına (Mavi: Güzelyurt). IGNORE (pazar/avans): dağıtılmaz.
+ *    kira mağazasına (Mavi: Güzelyurt); kira + ortak katkı aynı ayda TOPLANIR. Ay
+ *    faturanın üstündeki yazıdan gelir (Aralık faturası Kasım'ın kirası olabilir),
+ *    yıl dönümü `kiraPeriod` ile çözülür. IGNORE (pazar/avans): dağıtılmaz.
  *  - KASA: mağazanın kendi masraf fişleri (Expense) + faturasız peşin ödemeleri
  *    (CashAdvance, avans hariç). Kategori: yönetici düzeltmesi (masraf_category) ya da
  *    kategori+satıcı+açıklamadan otomatik. MARKET ½/½. İŞÇİ → ÇALIŞMA ÜCRETİ satırı.
@@ -54,22 +57,42 @@ export async function faturaliDagitim(prisma: PrismaClient, year: number, brandK
   const codes = brand.stores.map((s) => s.code);
   const storeCount = await companyStoreCount(prisma);
 
-  const [excelItems, photoItems] = await Promise.all([
+  // Kira komşu yıllardan da okunur: Ocak'ta kesilen "Aralık" faturası bu yılın
+  // Aralık'ına aittir, kendi dönem yılına değil.
+  const years = [year - 1, year, year + 1];
+  const [excelAll, photoAll] = await Promise.all([
     prisma.invoicedExpenseItem.findMany({
-      where: { batch: { status: "confirmed", period_year: year } },
-      select: { category: true, amount_try: true, belongs_month: true, expense_date: true },
+      where: { batch: { status: "confirmed", period_year: { in: years } } },
+      select: { category: true, amount_try: true, belongs_month: true, expense_date: true, batch: { select: { period_year: true } } },
     }),
     prisma.masrafInvoice.findMany({
-      where: { period_year: year, classification: "company", ocr_status: "done", deleted_at: null, amount_try: { not: null }, category: { not: null } },
-      select: { category: true, amount_try: true, belongs_month: true, period_month: true },
+      where: { period_year: { in: years }, classification: "company", ocr_status: "done", deleted_at: null, amount_try: { not: null }, category: { not: null } },
+      select: { category: true, amount_try: true, belongs_month: true, period_month: true, period_year: true, expense_date: true },
     }),
   ]);
+  const excelItems = excelAll.filter((it) => it.batch.period_year === year);
+  const photoItems = photoAll.filter((it) => it.period_year === year);
 
-  type Item = { category: string; amount: number; month: number; belongs_month: number | null };
+  type Item = { category: string; amount: number; month: number };
   const items: Item[] = [
-    ...excelItems.map((it) => ({ category: it.category, amount: num(it.amount_try), month: it.expense_date.getUTCMonth() + 1, belongs_month: it.belongs_month })),
-    ...photoItems.map((it) => ({ category: it.category!, amount: num(it.amount_try), month: it.period_month, belongs_month: it.belongs_month })),
+    ...excelItems.filter((it) => it.category !== "KIRA").map((it) => ({ category: it.category, amount: num(it.amount_try), month: it.expense_date.getUTCMonth() + 1 })),
+    ...photoItems.filter((it) => it.category !== "KIRA").map((it) => ({ category: it.category!, amount: num(it.amount_try), month: it.period_month })),
   ];
+  // KİRA: belge tarihi + üstündeki ay → ait olduğu yıl/ay; yalnız bu yıla düşenler.
+  const kiraOf = (docYear: number, docMonth: number, belongs: number | null, amount: number) => {
+    const p = kiraPeriod(docYear, docMonth, belongs);
+    if (p.year === year) items.push({ category: "KIRA", amount, month: p.month });
+  };
+  for (const it of excelAll) {
+    if (it.category === "KIRA") kiraOf(it.expense_date.getUTCFullYear(), it.expense_date.getUTCMonth() + 1, it.belongs_month, num(it.amount_try));
+  }
+  for (const it of photoAll) {
+    if (it.category !== "KIRA") continue;
+    // Yazıda ay yoksa (ya da belge tarihi okunamadıysa) fotoğrafın dönemi geçerli:
+    // yönetici dönemi elle değiştirebilir.
+    const d = it.belongs_month != null ? it.expense_date : null;
+    kiraOf(d ? d.getUTCFullYear() : it.period_year, d ? d.getUTCMonth() + 1 : it.period_month, it.belongs_month, num(it.amount_try));
+  }
 
   // Ara toplamlar
   const normal: Record<string, Record<number, number>> = {}; // cat → ay → toplam
@@ -79,8 +102,7 @@ export async function faturaliDagitim(prisma: PrismaClient, year: number, brandK
   for (const it of items) {
     if (it.amount === 0 || it.category === "IGNORE") continue;
     if (it.category === "KIRA") {
-      const m = it.belongs_month ?? it.month;
-      kira[m] = (kira[m] ?? 0) + it.amount;
+      kira[it.month] = (kira[it.month] ?? 0) + it.amount;
       continue;
     }
     if (it.category === "MARKET") {
