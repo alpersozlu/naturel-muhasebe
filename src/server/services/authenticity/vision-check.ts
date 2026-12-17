@@ -40,6 +40,22 @@ export const visionCheckSchema = z.object({
 });
 export type VisionCheck = z.infer<typeof visionCheckSchema>;
 
+/**
+ * Where the chain trades, and what the check is NOT about (17.12.2026): a
+ * customer's Novabank transfer receipt was flagged "suspicious" with "no such
+ * bank in Turkey" and "an IBAN must start with TR". Both are ordinary in
+ * Northern Cyprus. The model was judging what the document SAYS with the
+ * wrong country's facts; its job is how the picture came to be.
+ */
+export const REGION_AND_SCOPE = `BÖLGE — ŞİRKET KUZEY KIBRIS'TA (KKTC) ÇALIŞIR:
+- Belgeler KKTC bankalarından gelir: Novabank, Koopbank (Kıbrıs Türk Kooperatif Merkez Bankası), Limasol Türk Kooperatif Bankası, Creditwest Bank, Near East Bank, Kıbrıs İktisat Bankası, Türk Bankası, Universal Bank, Asbank, Kıbrıs Vakıflar Bankası, Kıbrıs Kapital Bank ve benzerleri. Türkiye bankalarının KKTC şubeleri de olağandır (İş Bankası, Ziraat, Garanti BBVA, Yapı Kredi, Halkbank, TEB).
+- KKTC hesap numaraları "CT" ile başlar (ör. "CT91 …"). Türkiye IBAN'ı "TR" ile başlar. Aynı dekontta bir "CT" bir "TR" hesap olması olağandır.
+- Para birimi TL, Euro, Sterlin ya da Dolar olabilir. Tutarlar "1,800.00" ya da "1.800,00" biçiminde yazılabilir.
+
+KAPSAM — İÇERİĞİ DEĞİL GÖRÜNTÜYÜ DEĞERLENDİR:
+- Bir banka, şirket ya da kişi adını tanımaman; hesap/IBAN biçiminin, işlem açıklamasının ya da referans numarasının sana alışılmadık gelmesi KANIT DEĞİLDİR. Bunlar synthetic_likelihood değerini yükseltmez ve reasons listesine girmez.
+- Müşterinin telefonundaki banka uygulaması ekranının fotoğrafı ("photo_of_screen") havale dekontu için olağandır: müşteri ödemeyi kasada telefonundan gösterir, mağaza fotoğrafını çeker.`;
+
 const SYSTEM = `Bir perakende zincirinin belge denetçisisin. Mağazalar gün sonu belgelerinin FOTOĞRAFINI yükler: POS gün sonu slibi, Z raporu, mağaza özeti, banka dekontu, masraf fişi. Görevin yüklenen görselin fiziksel bir belgenin gerçek görüntüsü mü, yoksa bilgisayarda üretilmiş/yapay zekâ ile oluşturulmuş bir görsel mi olduğunu GÖZLEME dayalı değerlendirmek.
 
 ÖNCE GÖZLEMLE (observations): ışık, gölge, perspektif, kâğıdın kıvrımı/buruşukluğu, tutan el ya da zemin, odak bulanıklığı, baskı kalitesi, yazı tipi tutarlılığı, arka plan.
@@ -58,7 +74,9 @@ DİKKAT — BUNLAR TEK BAŞINA ŞÜPHE DEĞİLDİR:
 - Senin okuyamadığın silik yazı anomali DEĞİLDİR; yalnız NET okunup YANLIŞ olan etiketleri yaz.
 - label_anomalies YALNIZ sabit basılı etiketler içindir. Tutarlar, tarihler, isimler, yazıyla tutar satırı ("BEŞBİNALTIYÜZTL" gibi bitişik yazım bankalarda normaldir), açıklama metinleri buraya GİRMEZ.
 
-synthetic_likelihood: "high" yalnız somut iz varsa (etiket anomalisi ya da açıkça çizim/üretim görünümü). Emin değilsen "low" ya da "medium" de. reasons: kısa, somut, Türkçe maddeler.`;
+${REGION_AND_SCOPE}
+
+synthetic_likelihood: "high" yalnız GÖRÜNTÜDE somut iz varsa (etiket anomalisi ya da açıkça çizim/üretim görünümü). Emin değilsen "low" ya da "medium" de. reasons: kısa, somut, Türkçe maddeler; yalnız görüntüde gördüğün izler.`;
 
 /** The model has no clock: without today's date it reads the current year as
  *  "a future date" and calls honest documents suspicious (measured). */
