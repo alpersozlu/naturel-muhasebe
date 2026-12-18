@@ -82,6 +82,11 @@ export function GiftVoucherCheck() {
                     </span>
                     <span className="tabular-nums text-muted-foreground">{dmy(r.used_date)}</span>
                     {r.used_store ? <span className="text-muted-foreground">{r.used_store}</span> : null}
+{r.guessed_ref ? (
+                      <span className="w-full text-xs text-amber-700">
+                        Okutulan {r.receipt_ref} kayıtlarda yok; bir hane farklı {r.guessed_ref} fişine bağlandı — fişi kontrol edin.
+                      </span>
+                    ) : null}
                     {r.reasons.length > 0 ? <span className="w-full text-xs text-rose-700">{r.reasons.join(" · ")}</span> : null}
                     {r.overridden_at ? (
                       <span className="w-full text-xs text-amber-700">Yönetici onayladı: {r.override_note}</span>

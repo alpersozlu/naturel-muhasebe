@@ -169,6 +169,11 @@ export function VoucherScan({
                 {p.check.tier ? <> → hak ediş <span className="font-semibold tabular-nums">{money(p.check.entitlement)} ₺</span></> : null}
               </div>
             ) : null}
+            {p.near_match && p.receipt ? (
+              <div className="font-medium">
+                • Okutulan {p.near_match.scanned_ref} kayıtlarda yok; bir hane farklı {p.receipt.ref} fişi bulundu. Müşterinin fişi bu değilse numarayı yeniden okutun.
+              </div>
+            ) : null}
             {p.other_vouchers_total > 0 ? <div>Bu fişe daha önce {money(p.other_vouchers_total)} ₺ çek bağlanmış.</div> : null}
             {p.check.unlimited ? (
               <div>27.07.2026 öncesi alışveriş — çek <span className="font-semibold">süresiz</span>.</div>

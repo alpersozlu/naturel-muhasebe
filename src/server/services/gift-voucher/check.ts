@@ -59,14 +59,21 @@ export function faturaNoCandidates(raw: string): string[] {
   return out;
 }
 
+/**
+ * `near: true` — fiş, okutulan numarayla birebir DEĞİL, tek hane farkla bulundu.
+ * Bu bir tahmindir: Mavi fiş numaraları birbirine çok yakın (aynı kasadan art
+ * arda çıkan fişler tek hane ayrışır), yani "bir hane farklı fiş" çoğu zaman
+ * başka bir müşterinin fişidir. Çağıran taraf bunu kesin eşleşme saymamalı;
+ * bkz. previewClaim.
+ */
 export async function findMaviReceipt(prisma: PrismaClient, ref: string) {
   const clean = cleanReceiptRef(ref);
-  if (!clean) return { receipt: null, ambiguous: false as const };
+  if (!clean) return { receipt: null, ambiguous: false, near: false };
   const exact = await prisma.maviReceipt.findFirst({
     where: { ref: clean },
     include: { store: { select: { name: true } } },
   });
-  if (exact) return { receipt: exact, ambiguous: false as const };
+  if (exact) return { receipt: exact, ambiguous: false, near: false };
   // Girdi Fatura No'dan uzunsa (kutuya fazladan rakam karışmış): içindeki
   // Fatura No adaylarından KAYITLI olanı al.
   const candidates = faturaNoCandidates(ref);
@@ -76,10 +83,10 @@ export async function findMaviReceipt(prisma: PrismaClient, ref: string) {
       include: { store: { select: { name: true } } },
     });
     const refs = Array.from(new Set(found.map((f) => f.ref)));
-    if (refs.length === 1) return { receipt: found.find((f) => f.ref === refs[0])!, ambiguous: false as const };
-    if (refs.length > 1) return { receipt: null, ambiguous: true as const };
+    if (refs.length === 1) return { receipt: found.find((f) => f.ref === refs[0])!, ambiguous: false, near: false };
+    if (refs.length > 1) return { receipt: null, ambiguous: true, near: false };
   }
-  if (!/^\d{10,}$/.test(clean)) return { receipt: null, ambiguous: false as const };
+  if (!/^\d{10,}$/.test(clean)) return { receipt: null, ambiguous: false, near: false };
   const near = await prisma.maviReceipt.findMany({
     where: { ref: { startsWith: clean.slice(0, 6) } },
     include: { store: { select: { name: true } } },
@@ -91,8 +98,8 @@ export async function findMaviReceipt(prisma: PrismaClient, ref: string) {
     for (let i = 0; i < clean.length; i++) if (r.ref[i] !== clean[i] && ++diff > 1) return false;
     return diff === 1;
   });
-  if (hits.length === 1) return { receipt: hits[0]!, ambiguous: false as const };
-  return { receipt: null, ambiguous: hits.length > 1 };
+  if (hits.length === 1) return { receipt: hits[0]!, ambiguous: false, near: true };
+  return { receipt: null, ambiguous: hits.length > 1, near: false };
 }
 
 /** Fatura No'nun başındaki Mavi mağaza kodu (9400…9403); biçim uymuyorsa null. */
@@ -143,6 +150,11 @@ export type ClaimPreview = {
     | { id: string; ref: string; store_name: string; date: string; net_amount: number; is_refund: boolean }
     | null;
   ambiguous: boolean;
+  /**
+   * Fiş birebir bulunamadı, tek hane farklı bir fişe bağlandı: okutulan numara.
+   * Kayıtta bu numara saklanır; asıl fiş sonradan gelirse çek ona taşınır.
+   */
+  near_match: { scanned_ref: string } | null;
   other_vouchers_total: number;
   check: VoucherCheckResult;
 };
@@ -157,7 +169,18 @@ export async function previewClaim(prisma: PrismaClient, input: ClaimInput): Pro
     ? ({ ok: true as const, barcode: "", amount: manualAmount!, sequence: "" })
     : parseVoucherBarcode(raw);
 
-  const { receipt, ambiguous } = await findMaviReceipt(prisma, input.receipt_ref);
+  const found = await findMaviReceipt(prisma, input.receipt_ref);
+  // Tek hane farkla bulunan fiş, okutulan numaranın KENDİSİ henüz gelmemiş
+  // olabilecekken kabul edilmez (18.12.2026 — altı çek başka müşterinin fişine
+  // bağlanmıştı: Lefkoşa'da …440119 okutuldu, dosyası ertesi sabah geldi, çek
+  // o an kayıtlı olan …440109'a bağlanıp "5.000 altı" dendi). O mağazanın
+  // dosyası çekin kullanıldığı güne ulaşmadıysa beklenir.
+  const sourceLoaded = found.receipt && !found.near
+    ? true
+    : await missingReceiptSourceLoaded(prisma, input.receipt_ref, input.used_date ?? null);
+  const nearAccepted = found.near && sourceLoaded;
+  const receipt = found.near && !nearAccepted ? null : found.receipt;
+  const ambiguous = found.ambiguous;
 
   const others = receipt
     ? await prisma.giftVoucherClaim.findMany({
@@ -177,7 +200,7 @@ export async function previewClaim(prisma: PrismaClient, input: ClaimInput): Pro
     other_vouchers_total: otherTotal,
     voucher_amount: parsed.ok ? parsed.amount : 0,
     used_date: input.used_date ?? null,
-    source_loaded: receipt ? true : await missingReceiptSourceLoaded(prisma, input.receipt_ref, input.used_date ?? null),
+    source_loaded: receipt ? true : sourceLoaded,
   });
 
   // "Verimizden eski" tahmini KALDIRILDI (18.11.2026): fiş numaraları tarih
@@ -202,6 +225,7 @@ export async function previewClaim(prisma: PrismaClient, input: ClaimInput): Pro
         }
       : null,
     ambiguous,
+    near_match: receipt && nearAccepted ? { scanned_ref: cleanReceiptRef(input.receipt_ref) } : null,
     other_vouchers_total: otherTotal,
     check: { ...check, status, reasons },
   };
@@ -220,6 +244,10 @@ export type RecheckChange = { id: string; barcode: string | null; from: string; 
  * 45 gün, yönetici onayı olmayanlar). İkinci küme şart: bir fiş kendi gününden
  * sonraki bir dosyada da çıkabiliyor, o zaman "kayıtlarda yok" kararı eskir.
  * Fişi bulunmuş kırmızılar (tutar yetmiyor, süre geçmiş) buraya girmez.
+ *
+ * Üçüncü küme: tek hane farkla (tahminen) bağlanmış kayıtlar — kayıttaki
+ * numara bağlı fişin numarasından farklıdır. Okutulan numaranın KENDİSİ
+ * sonradan gelirse çek o fişe taşınır; gelmediyse dokunulmaz.
  */
 export async function recheckPending(
   prisma: PrismaClient,
@@ -233,9 +261,33 @@ export async function recheckPending(
         { status: "fail", mavi_receipt_id: null, overridden_at: null, created_at: { gte: since } },
       ],
     },
-    select: { id: true, barcode: true, amount: true, receipt_ref: true, used_date: true, is_manual: true, status: true },
+    select: { id: true, barcode: true, amount: true, receipt_ref: true, used_date: true, is_manual: true, status: true, mavi_receipt_id: true },
   });
+  const linked = await prisma.giftVoucherClaim.findMany({
+    where: { mavi_receipt_id: { not: null }, overridden_at: null, created_at: { gte: since } },
+    select: {
+      id: true, barcode: true, amount: true, receipt_ref: true, used_date: true, is_manual: true, status: true,
+      mavi_receipt_id: true, mavi_receipt: { select: { ref: true } },
+    },
+  });
+  const guessed = linked.filter((c) => c.mavi_receipt && c.mavi_receipt.ref !== c.receipt_ref);
   const changes: RecheckChange[] = [];
+  for (const c of guessed) {
+    const p = await previewClaim(prisma, {
+      voucher_barcode: c.is_manual ? null : c.barcode,
+      manual_amount: c.is_manual ? num(c.amount) : null,
+      receipt_ref: c.receipt_ref,
+      used_date: c.used_date ? iso(c.used_date) : null,
+    });
+    // Yalnız okutulan numaranın kendisi bulunduysa taşı.
+    if (!p.receipt || p.near_match || p.receipt.id === c.mavi_receipt_id) continue;
+    changes.push({ id: c.id, barcode: c.barcode, from: c.status, to: p.check.status, receipt_ref: c.receipt_ref });
+    if (opts.dryRun) continue;
+    await prisma.giftVoucherClaim.update({
+      where: { id: c.id },
+      data: { status: p.check.status, reasons: p.check.reasons, mavi_receipt_id: p.receipt.id },
+    });
+  }
   for (const c of open) {
     const p = await previewClaim(prisma, {
       voucher_barcode: c.is_manual ? null : c.barcode,
@@ -252,5 +304,5 @@ export async function recheckPending(
       data: { status: p.check.status, reasons: p.check.reasons, mavi_receipt_id: p.receipt?.id ?? null },
     });
   }
-  return { checked: open.length, resolved: changes.filter((x) => x.from !== x.to).length, changes };
+  return { checked: open.length + guessed.length, resolved: changes.filter((x) => x.from !== x.to).length, changes };
 }

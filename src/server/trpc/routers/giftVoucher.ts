@@ -102,7 +102,9 @@ export const giftVoucherRouter = router({
         barcode: p.voucher.barcode,
         is_manual: p.voucher.manual,
         amount: p.voucher.amount,
-        receipt_ref: p.receipt?.ref ?? cleanReceiptRef(input.receipt_ref),
+        // Tek hane farkla bağlandıysa OKUTULAN numara saklanır: asıl fiş
+        // sonradan gelince çek ona taşınabilsin (recheckPending).
+        receipt_ref: p.near_match?.scanned_ref ?? p.receipt?.ref ?? cleanReceiptRef(input.receipt_ref),
         mavi_receipt_id: p.receipt?.id ?? null,
         used_date: new Date(`${usedDate}T00:00:00.000Z`),
         used_store_id: input.used_store_id ?? null,
@@ -152,6 +154,8 @@ export const giftVoucherRouter = router({
       is_manual: r.is_manual,
       amount: num(r.amount),
       receipt_ref: r.receipt_ref,
+      /** Fiş tek hane farkla (tahminen) bağlandıysa bağlanan fişin numarası. */
+      guessed_ref: r.mavi_receipt && r.mavi_receipt.ref !== r.receipt_ref ? r.mavi_receipt.ref : null,
       receipt: r.mavi_receipt
         ? {
             store_name: r.mavi_receipt.store.name,
