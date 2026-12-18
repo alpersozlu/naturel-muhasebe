@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   AlertCircle,
   Radio,
+  Clock,
   ShieldCheck,
   ShieldAlert,
   Banknote,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { fmt } from "./types";
 import { farkTone } from "@/components/shared/fark-tone";
+import { awaitingSyncText, nebimCompareState, storeClock } from "@/lib/nebim-compare-state";
 
 /**
  * Günün mutabakat dökümü (Doğrulama Sistemi, gün kartı açılınca):
@@ -51,6 +53,8 @@ export function ComparisonPanel({
       difference: number;
       payment?: NebimPayment | null;
       card_by_bank?: NebimBankCompare[] | null;
+      synced_at?: string | null;
+      summary_uploaded_at?: string | null;
     } | null;
   };
 }) {
@@ -272,10 +276,13 @@ function NebimBlock({
     difference: number;
     payment?: NebimPayment | null;
     card_by_bank?: NebimBankCompare[] | null;
+    synced_at?: string | null;
+    summary_uploaded_at?: string | null;
   };
 }) {
-  const matches = Math.abs(n.difference) <= 1;
-  const tone = matches
+  const state = nebimCompareState(n);
+  const syncedClock = storeClock(n.synced_at);
+  const tone = state === "match"
     ? {
         bar: "border-emerald-200 bg-gradient-to-r from-emerald-50 to-white",
         accent: "text-emerald-600",
@@ -284,7 +291,7 @@ function NebimBlock({
         label: "Server ile uyumlu",
         explainer: "Mağaza Özeti, server'daki gerçek satışla tutuyor.",
       }
-    : n.difference > 0
+    : state === "summary_low"
       ? {
           bar: "border-rose-300 bg-gradient-to-r from-rose-50 to-rose-50/40",
           accent: "text-rose-600",
@@ -294,6 +301,15 @@ function NebimBlock({
           explainer:
             "Nebim server'da bu günün satışı Mağaza Özeti'nden yüksek — özette daha az satış gösterilmiş olabilir.",
         }
+      : state === "awaiting_sync"
+      ? {
+          bar: "border-slate-200 bg-slate-50",
+          accent: "text-slate-500",
+          title: "text-slate-800",
+          Icon: Clock,
+          label: "Nebim verisi özetten eski",
+          explainer: awaitingSyncText(n),
+        }
       : {
           bar: "border-amber-300 bg-gradient-to-r from-amber-50 to-amber-50/40",
           accent: "text-amber-600",
@@ -301,7 +317,7 @@ function NebimBlock({
           Icon: AlertTriangle,
           label: "Özet, server'dan FAZLA",
           explainer:
-            "Mağaza Özeti server'daki satıştan yüksek — server'a henüz işlenmemiş satış olabilir, kontrol et.",
+            "Mağaza Özeti server'daki satıştan yüksek — özette server'da olmayan satış var, kontrol et.",
         };
   const Icon = tone.Icon;
 
@@ -315,7 +331,7 @@ function NebimBlock({
           <div className={`font-semibold text-sm ${tone.title} flex items-center gap-2 flex-wrap`}>
             Nebim Server Karşılaştırması — {tone.label}
             <span className="inline-flex items-center gap-1 text-[10px] font-medium rounded-full bg-slate-900/5 px-2 py-0.5 text-slate-600">
-              <Radio className="h-3 w-3" /> canlı · 3. kontrol
+              <Radio className="h-3 w-3" /> {syncedClock ? `son aktarım ${syncedClock}` : "3. kontrol"}
             </span>
           </div>
           <div className="text-xs text-foreground/80 mt-1">{tone.explainer}</div>

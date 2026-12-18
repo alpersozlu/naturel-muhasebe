@@ -20,6 +20,7 @@ import {
   Pencil,
   Radio,
   CalendarClock,
+  Clock,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { incompleteNotice, summaryCheck, summaryWaivedHere } from "./merge-wording";
 import { OptimumShareCard } from "@/components/shared/optimum-share-card";
 import { fmtShare, type OptimumShare } from "@/lib/optimum-share";
+import { awaitingSyncText, nebimCompareState, storeClock } from "@/lib/nebim-compare-state";
 import {
   Dialog,
   DialogContent,
@@ -1520,7 +1522,7 @@ function ToplamKasaFarkiFooter({ difference }: { difference: number }) {
  *  - > 0 → server > özet → ÖZET AZ (gerçekte daha çok satış var) → kritik (rose)
  *  - < 0 → server < özet → ÖZET FAZLA (server'da daha az görünüyor) → anomali (amber)
  */
-function NebimCompareBanner({
+export function NebimCompareBanner({
   n,
 }: {
   n: {
@@ -1531,10 +1533,13 @@ function NebimCompareBanner({
     invoice_count: number;
     summary_sales: number;
     difference: number;
+    synced_at?: string | null;
+    summary_uploaded_at?: string | null;
   };
 }) {
-  const matches = Math.abs(n.difference) <= 1;
-  const tone = matches
+  const state = nebimCompareState(n);
+  const syncedClock = storeClock(n.synced_at);
+  const tone = state === "match"
     ? {
         bar: "border-emerald-200 bg-gradient-to-r from-emerald-50 to-white",
         icon: "text-emerald-600",
@@ -1543,7 +1548,7 @@ function NebimCompareBanner({
         label: "Nebim Server ile uyumlu",
         explainer: "Mağaza Özeti, server'daki gerçek satışla tutuyor.",
       }
-    : n.difference > 0
+    : state === "summary_low"
       ? {
           bar: "border-rose-300 bg-gradient-to-r from-rose-50 to-rose-50/40",
           icon: "text-rose-600",
@@ -1553,6 +1558,15 @@ function NebimCompareBanner({
           explainer:
             "Nebim server'da bu günün satışı Mağaza Özeti'nden yüksek — özette daha az satış gösterilmiş olabilir.",
         }
+      : state === "awaiting_sync"
+      ? {
+          bar: "border-slate-200 bg-slate-50",
+          icon: "text-slate-500",
+          title: "text-slate-800",
+          Icon: Clock,
+          label: "Nebim verisi özetten eski",
+          explainer: awaitingSyncText(n),
+        }
       : {
           bar: "border-amber-300 bg-gradient-to-r from-amber-50 to-amber-50/40",
           icon: "text-amber-600",
@@ -1560,7 +1574,7 @@ function NebimCompareBanner({
           Icon: AlertTriangle,
           label: "Özet, server'dan FAZLA",
           explainer:
-            "Mağaza Özeti server'daki satıştan yüksek — server'a henüz işlenmemiş satış olabilir, kontrol et.",
+            "Mağaza Özeti server'daki satıştan yüksek — özette server'da olmayan satış var, kontrol et.",
         };
   const Icon = tone.Icon;
 
@@ -1574,7 +1588,7 @@ function NebimCompareBanner({
           <div className={`font-semibold text-sm ${tone.title} flex items-center gap-2`}>
             📡 Nebim Server Karşılaştırması — {tone.label}
             <span className="inline-flex items-center gap-1 text-[10px] font-medium rounded-full bg-slate-900/5 px-2 py-0.5 text-slate-600">
-              <Radio className="h-3 w-3" /> canlı · 3. kontrol
+              <Radio className="h-3 w-3" /> {syncedClock ? `son aktarım ${syncedClock}` : "3. kontrol"}
             </span>
           </div>
           <div className="text-xs text-foreground/80 mt-1">{tone.explainer}</div>

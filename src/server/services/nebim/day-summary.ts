@@ -89,6 +89,12 @@ export type NebimDaySummary = {
   difference: number;
   payment: NebimPaymentCompare | null;
   card_by_bank: NebimBankCompare[] | null; // banka bazında kart ↔ POS slip
+  /** Köprünün bu günün satırlarına dokunduğu son aktarım (ISO). Köprü saat başı
+   *  gelir; özet bundan SONRA yüklendiyse aradaki satışlar henüz burada yoktur
+   *  (bkz. src/lib/nebim-compare-state.ts). */
+  synced_at: string | null;
+  /** Mağaza Özeti'nin yüklendiği an (ISO). */
+  summary_uploaded_at: string | null;
 };
 
 export async function computeNebimDaySummary(
@@ -101,6 +107,7 @@ export async function computeNebimDaySummary(
     cash_sales: true,
     credit_card_total_try: true,
     credit_card_total: true,
+    upload: { select: { uploaded_at: true } },
   } as const;
 
   const dr = await prisma.dailyRecord.findUnique({
@@ -146,6 +153,7 @@ export async function computeNebimDaySummary(
         pay_cash: true,
         pay_card: true,
         card_type: true,
+        updated_at: true,
       },
     }),
     prisma.posSlip.findMany({
@@ -175,7 +183,9 @@ export async function computeNebimDaySummary(
     return o;
   };
 
+  let syncedAt = 0;
   for (const l of lines) {
+    if (l.updated_at.getTime() > syncedAt) syncedAt = l.updated_at.getTime();
     const amt = num(l.net_amount);
     total += amt;
     if (l.is_return) returns += amt;
@@ -237,5 +247,7 @@ export async function computeNebimDaySummary(
     difference: r2(net - summarySales),
     payment,
     card_by_bank: card_by_bank.length > 0 ? card_by_bank : null,
+    synced_at: syncedAt > 0 ? new Date(syncedAt).toISOString() : null,
+    summary_uploaded_at: summary?.upload?.uploaded_at?.toISOString() ?? null,
   };
 }
