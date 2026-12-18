@@ -11,22 +11,35 @@ import {
 describe("hediye çeki kademeleri (sahibi tablosu, 16.11.2026)", () => {
   it("tablodaki her aralık", () => {
     expect(entitlementFor(5000)).toBe(500);
-    expect(entitlementFor(6999.99)).toBe(500);
+    expect(entitlementFor(6998.99)).toBe(500);
     expect(entitlementFor(7000)).toBe(750);
     expect(entitlementFor(8099.94)).toBe(750); // gönderilen gerçek fiş
     expect(entitlementFor(9000)).toBe(1000);
-    expect(entitlementFor(13999.99)).toBe(1000);
+    expect(entitlementFor(13998.99)).toBe(1000);
     expect(entitlementFor(14000)).toBe(1500);
     expect(entitlementFor(17000)).toBe(1750);
     expect(entitlementFor(20000)).toBe(2000);
     expect(entitlementFor(125000)).toBe(2000);
   });
   it("5.000 altı çek hak etmez", () => {
-    for (const a of [0, 1, 4999.99]) expect(entitlementFor(a)).toBe(0);
+    for (const a of [0, 1, 4998.99]) expect(entitlementFor(a)).toBe(0);
+  });
+  it("sınırın birkaç kuruş altı o kademeden sayılır (sahibi, 18.12.2026)", () => {
+    // Kırmızıda kalan beş gerçek fiş.
+    expect(entitlementFor(4999.95)).toBe(500);
+    expect(entitlementFor(4999.97)).toBe(500);
+    expect(entitlementFor(6999.96)).toBe(750);
+    expect(entitlementFor(8999.96)).toBe(1000);
+    expect(entitlementFor(13999.92)).toBe(1500);
+    // Pay 1,00 ₺: tam 1,00 eksik geçer, bir kuruş fazlası geçmez.
+    expect(entitlementFor(4999)).toBe(500);
+    expect(entitlementFor(4998.99)).toBe(0);
+    expect(entitlementFor(16999)).toBe(1750);
+    expect(entitlementFor(19999.5)).toBe(2000);
   });
   it("sınır ÜST kademeye sayılır", () => {
     expect(tierLabel(tierFor(7000)!)).toBe("7.000 – 9.000 ₺");
-    expect(tierLabel(tierFor(6999.99)!)).toBe("5.000 – 7.000 ₺");
+    expect(tierLabel(tierFor(6998.99)!)).toBe("5.000 – 7.000 ₺");
     expect(tierLabel(tierFor(20000)!)).toBe("20.000 ₺ ve üzeri");
   });
   it("1.500 ve üstü basılı küpürlere bölünür (500/750/1000)", () => {

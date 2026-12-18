@@ -37,22 +37,35 @@ export const VOUCHER_TIERS: readonly VoucherTier[] = [
   { min: 20000, max: null, voucher: 2000 },
 ];
 
+/**
+ * KADEME SINIRINA TANINAN PAY (sahibi, 18.12.2026: "sınırın birkaç kuruş
+ * altında kalanlar geçsin").
+ *
+ * Mavi etiketleri ,99 ile biter; "5.000'lik" alışveriş kasadan 4.999,95
+ * çıkar. Beş çek bu yüzden kırmızıdaydı: 4.999,95 · 4.999,97 · 6.999,96 ·
+ * 8.999,96 · 13.999,92. Fiş, bir kademenin alt sınırına en çok 1,00 ₺ kala
+ * bitiyorsa o kademeden sayılır (4.999,00 geçer, 4.998,99 geçmez).
+ */
+export const VOUCHER_TIER_TOLERANCE = 1;
+
+/** Kademe aramasında kullanılan tutar: fiş + sınır payı (kuruşa yuvarlı). */
+function tierAmount(amount: number): number {
+  return Math.round((amount + VOUCHER_TIER_TOLERANCE) * 100) / 100;
+}
+
 /** Basılan küpürler — hak ediş bunların toplamıyla karşılanır. */
 export const VOUCHER_DENOMINATIONS = [1000, 750, 500] as const;
 
 /** Alışveriş tutarının hak ettiği TOPLAM çek tutarı (5.000 altı → 0). */
 export function entitlementFor(amount: number): number {
-  if (!Number.isFinite(amount) || amount < VOUCHER_TIERS[0]!.min) return 0;
-  for (const t of VOUCHER_TIERS) {
-    if (amount >= t.min && (t.max === null || amount < t.max)) return t.voucher;
-  }
-  return 0;
+  return tierFor(amount)?.voucher ?? 0;
 }
 
 /** Hangi kademe? (ekranda "7.000 – 9.000" diye göstermek için) */
 export function tierFor(amount: number): VoucherTier | null {
   if (!Number.isFinite(amount)) return null;
-  return VOUCHER_TIERS.find((t) => amount >= t.min && (t.max === null || amount < t.max)) ?? null;
+  const a = tierAmount(amount);
+  return VOUCHER_TIERS.find((t) => a >= t.min && (t.max === null || a < t.max)) ?? null;
 }
 
 const fmt = (n: number) =>
