@@ -28,13 +28,23 @@ export function isIskontoConfigured(): boolean {
 }
 
 export type ForwardResult = { status: "done" | "sent" | "failed" | "skipped"; detail: string; jobId?: string };
+// Stored statuses also include "sending" (claimed) and "unconfirmed" (see verifySentForwards).
+
+/** "(deneme N)" — how many times a day that never showed up over there was sent again. */
+const TRY_MARK = /\(deneme (\d+)\)/;
+const triesOf = (detail: string | null | undefined): number => Number(TRY_MARK.exec(detail ?? "")?.[1] ?? 0);
 
 async function save(uploadId: string, r: ForwardResult): Promise<void> {
+  // Keep the re-send counter across attempts, or a day the discount system
+  // never takes (an empty file, say) would be sent again for ever.
+  const before = await prisma.dealerDailyReport.findUnique({ where: { upload_id: uploadId }, select: { iskonto_detail: true } });
+  const tries = triesOf(before?.iskonto_detail);
+  const detail = tries > 0 && r.status !== "done" ? `${r.detail} (deneme ${tries})` : r.detail;
   await prisma.dealerDailyReport.updateMany({
     where: { upload_id: uploadId },
     data: {
       iskonto_status: r.status,
-      iskonto_detail: r.detail.slice(0, 900),
+      iskonto_detail: detail.slice(0, 900),
       iskonto_job_id: r.jobId ?? null,
       iskonto_forwarded_at: r.status === "done" || r.status === "sent" ? new Date() : null,
     },
@@ -82,6 +92,95 @@ export async function claimNextPendingForward(): Promise<string | null> {
     data: { iskonto_status: "sending", iskonto_detail: "Aktarılıyor…" },
   });
   return claimed.count === 1 ? next.upload_id : null;
+}
+
+/**
+ * "sent" only means the file was accepted. The analysis over there takes 2–4
+ * minutes — longer than this function may wait — and runs in memory: if that
+ * server restarts meanwhile, the day is lost and nobody is told (owner,
+ * 18.12.2026: Lefkoşa 15.12 and Mağusa 31.10 sat at "analiz sürüyor" for
+ * days while the discount system showed the day as missing; all 323 reports
+ * were "sent", none ever "done").
+ *
+ * So the outcome is read from what the discount system actually holds: its
+ * coverage list says which days each store has sales for. A hand-over older
+ * than VERIFY_AFTER_MS whose day is there becomes "done"; one whose day is
+ * not there is sent again, at most MAX_RESENDS times, then left for the
+ * owner as "unconfirmed". Never throws.
+ */
+const VERIFY_AFTER_MS = 12 * 60_000;
+const VERIFY_EVERY_MS = 2 * 60_000;
+const MAX_RESENDS = 3;
+let lastVerifyAt = 0;
+
+type Coverage = { magaza_kodu: number; kapsanan_aralik?: { baslangic: string; bitis: string }[] };
+
+export async function verifySentForwards(): Promise<{ done: number; resend: number; unconfirmed: number } | null> {
+  const password = process.env.MAVI_ISKONTO_PAROLA?.trim();
+  if (!password) return null;
+  if (Date.now() - lastVerifyAt < VERIFY_EVERY_MS) return null;
+  lastVerifyAt = Date.now();
+  try {
+    const rows = await prisma.dealerDailyReport.findMany({
+      where: { iskonto_status: "sent", iskonto_forwarded_at: { lt: new Date(Date.now() - VERIFY_AFTER_MS) } },
+      select: { id: true, store_code: true, report_date: true, iskonto_detail: true },
+    });
+    if (rows.length === 0) return { done: 0, resend: 0, unconfirmed: 0 };
+
+    const res = await fetch(`${BASE}/api/magaza/kapsam`, {
+      headers: { "X-Mavi-Parola": password },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return null;
+    const coverage = (await res.json()) as Coverage[];
+    if (!Array.isArray(coverage)) return null;
+    const byStore = new Map(coverage.map((c) => [Number(c.magaza_kodu), c.kapsanan_aralik ?? []]));
+
+    const done: string[] = [];
+    const resend: { id: string; tries: number }[] = [];
+    const unconfirmed: string[] = [];
+    for (const r of rows) {
+      const ranges = byStore.get(Number(r.store_code));
+      if (!ranges) continue; // a store the discount system does not know: leave as is
+      const day = r.report_date.toISOString().slice(0, 10);
+      if (ranges.some((a) => day >= a.baslangic && day <= a.bitis)) done.push(r.id);
+      else {
+        const tries = triesOf(r.iskonto_detail);
+        if (tries >= MAX_RESENDS) unconfirmed.push(r.id);
+        else resend.push({ id: r.id, tries });
+      }
+    }
+    for (let i = 0; i < done.length; i += 200) {
+      await prisma.dealerDailyReport.updateMany({
+        where: { id: { in: done.slice(i, i + 200) }, iskonto_status: "sent" },
+        data: { iskonto_status: "done", iskonto_detail: "İşlendi: indirim sisteminde bu günün satışı yüklü." },
+      });
+    }
+    for (const r of resend) {
+      // "failed" is what the queue picks up again after ten minutes.
+      await prisma.dealerDailyReport.updateMany({
+        where: { id: r.id, iskonto_status: "sent" },
+        data: {
+          iskonto_status: "failed",
+          iskonto_detail: `Dosya teslim edildi ama indirim sisteminde bu gün görünmüyor; yeniden gönderilecek (deneme ${r.tries + 1})`,
+        },
+      });
+    }
+    if (unconfirmed.length) {
+      await prisma.dealerDailyReport.updateMany({
+        where: { id: { in: unconfirmed }, iskonto_status: "sent" },
+        data: {
+          iskonto_status: "unconfirmed",
+          iskonto_detail: `${MAX_RESENDS} kez gönderildi, indirim sisteminde bu günün satışı yine görünmüyor.`,
+        },
+      });
+      console.error("[iskonto] day never showed up after re-sends", { ids: unconfirmed });
+    }
+    return { done: done.length, resend: resend.length, unconfirmed: unconfirmed.length };
+  } catch (e) {
+    console.error("[iskonto] verify failed", e);
+    return null;
+  }
 }
 
 /** Never throws; the outcome is stored on the dealer report. */

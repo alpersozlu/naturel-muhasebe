@@ -754,9 +754,11 @@ function IskontoForwardLine({
     status === "done"
       ? "Manuel indirim sistemine aktarıldı"
       : status === "sent"
-        ? "Manuel indirim sistemine teslim edildi, analiz sürüyor"
+        ? "Manuel indirim sistemine teslim edildi, işlendiği birazdan doğrulanacak"
         : status === "sending"
           ? "Manuel indirim sistemine aktarılıyor…"
+          : status === "unconfirmed"
+            ? `Manuel indirim sistemine gönderildi ama işlenmedi: ${detail ?? ""}`
           : status === "failed"
             ? `Manuel indirim sistemine aktarılamadı: ${detail ?? "bilinmeyen hata"} — 10 dakika içinde kendiliğinden yeniden denenecek.`
             : status === "skipped"

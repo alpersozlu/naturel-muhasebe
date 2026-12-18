@@ -29,7 +29,7 @@ import {
   deleteFromStorage,
 } from "@/server/services/storage";
 import { processUpload } from "@/server/services/ocr/process-upload";
-import { claimNextPendingForward, forwardDealerReport, isIskontoConfigured } from "@/server/services/mavi-iskonto/forward";
+import { claimNextPendingForward, forwardDealerReport, isIskontoConfigured, verifySentForwards } from "@/server/services/mavi-iskonto/forward";
 import { checkZApproval } from "@/server/services/verification/z-rule";
 import { waitUntil } from "@vercel/functions";
 
@@ -618,6 +618,8 @@ ${lines}
 
       // Dealer reports the discount-system hand-over has not reached (any
       // store, any day) go out one at a time in the background.
+      // Accepted hand-overs are checked against what that system really holds.
+      waitUntil(verifySentForwards().catch(() => null));
       const pendingForward = await claimNextPendingForward().catch(() => null);
       if (pendingForward) {
         waitUntil(
