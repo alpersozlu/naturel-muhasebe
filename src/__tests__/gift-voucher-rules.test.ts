@@ -47,6 +47,39 @@ describe("hediye çeki kademeleri (sahibi tablosu, 16.11.2026)", () => {
     expect(splitIntoDenominations(1500)).toEqual({ parts: [1000, 500], rest: 0 });
     expect(splitIntoDenominations(1750)).toEqual({ parts: [1000, 750], rest: 0 });
     expect(splitIntoDenominations(2000)).toEqual({ parts: [1000, 1000], rest: 0 });
+    expect(splitIntoDenominations(1250)).toEqual({ parts: [750, 500], rest: 0 });
+    expect(splitIntoDenominations(1300)).toEqual({ parts: [1000], rest: 300 });
+  });
+  it("27.11.2026'dan itibaren alışverişte 12.500 – 14.500 → 1.250 (sahibi, 18.12.2026)", () => {
+    const yeni = "2026-11-27";
+    expect(entitlementFor(12499.94, yeni)).toBe(1250); // sınır payıyla (Mağusa 10.12)
+    expect(entitlementFor(12500, yeni)).toBe(1250);
+    expect(entitlementFor(13699.97, yeni)).toBe(1250); // Lefkoşa 27.11
+    expect(entitlementFor(14498.99, yeni)).toBe(1250);
+    expect(entitlementFor(14500, yeni)).toBe(1500);
+    expect(entitlementFor(12300, yeni)).toBe(1000);
+    // Diğer kademeler aynı.
+    expect(entitlementFor(5000, yeni)).toBe(500);
+    expect(entitlementFor(8000, yeni)).toBe(750);
+    expect(entitlementFor(17000, yeni)).toBe(1750);
+    expect(entitlementFor(20000, yeni)).toBe(2000);
+    expect(tierLabel(tierFor(13000, yeni)!)).toBe("12.500 – 14.500 ₺");
+  });
+  it("ölçü alışverişin tarihidir: 26.11 ve öncesi eski tabloyla", () => {
+    expect(entitlementFor(12799.94, "2026-11-22")).toBe(1000); // Lefkoşa, çek 13.12'de kullanıldı
+    expect(entitlementFor(14100, "2026-11-26")).toBe(1500);
+    expect(entitlementFor(13000)).toBe(1000); // tarih bilinmiyorsa eski tablo
+    const r = checkVoucher({
+      receipt_amount: 13199.94, receipt_date: "2026-12-05", other_vouchers_total: 500,
+      voucher_amount: 750, used_date: "2026-12-14", source_loaded: true,
+    });
+    expect(r.status).toBe("ok");
+    expect(r.entitlement).toBe(1250);
+    const eski = checkVoucher({
+      receipt_amount: 12799.94, receipt_date: "2026-11-22", other_vouchers_total: 500,
+      voucher_amount: 750, used_date: "2026-12-13", source_loaded: true,
+    });
+    expect(eski.status).toBe("fail");
   });
   it("son kullanma: fiş tarihi + 1 ay, ay sonu taşması kırpılır", () => {
     expect(voucherDeadline("2026-11-06")).toBe("2026-12-06");

@@ -9,6 +9,12 @@
  *   17.000 – 20.000 → 1.750
  *   20.000 ve üzeri → 2.000
  *
+ * 27.11.2026'DAN İTİBAREN yapılan alışverişlerde (sahibi, 18.12.2026):
+ *   12.500 – 14.500 → 1.250   (750 + 500 olarak verilir)
+ * Buna göre 9.000 – 12.500 → 1.000 ve 14.500 – 17.000 → 1.500 olur; diğer
+ * kademeler aynı. Ölçü ALIŞVERİŞİN (Mavi fişinin) tarihidir, çekin
+ * kullanıldığı gün değil.
+ *
  * SINIR KURALI: tabloda sınırlar iki satırda da geçiyor (7.000 hem üstte hem
  * altta). Sınırdaki tutar ÜST kademeye sayılır — tam 7.000 ₺ → 750 ₺.
  * Değişirse yalnız bu dosya değişir.
@@ -37,6 +43,25 @@ export const VOUCHER_TIERS: readonly VoucherTier[] = [
   { min: 20000, max: null, voucher: 2000 },
 ];
 
+/** 1.250 kademesinin başladığı alışveriş günü (dahil). */
+export const VOUCHER_TIERS_V2_FROM = "2026-11-27";
+
+/** 27.11.2026 ve sonrası alışverişlerin tablosu. */
+export const VOUCHER_TIERS_V2: readonly VoucherTier[] = [
+  { min: 5000, max: 7000, voucher: 500 },
+  { min: 7000, max: 9000, voucher: 750 },
+  { min: 9000, max: 12500, voucher: 1000 },
+  { min: 12500, max: 14500, voucher: 1250 },
+  { min: 14500, max: 17000, voucher: 1500 },
+  { min: 17000, max: 20000, voucher: 1750 },
+  { min: 20000, max: null, voucher: 2000 },
+];
+
+/** Alışveriş gününe göre geçerli tablo; gün bilinmiyorsa eski tablo. */
+export function tiersOn(purchaseIso?: string | null): readonly VoucherTier[] {
+  return purchaseIso && purchaseIso >= VOUCHER_TIERS_V2_FROM ? VOUCHER_TIERS_V2 : VOUCHER_TIERS;
+}
+
 /**
  * KADEME SINIRINA TANINAN PAY (sahibi, 18.12.2026: "sınırın birkaç kuruş
  * altında kalanlar geçsin").
@@ -57,15 +82,15 @@ function tierAmount(amount: number): number {
 export const VOUCHER_DENOMINATIONS = [1000, 750, 500] as const;
 
 /** Alışveriş tutarının hak ettiği TOPLAM çek tutarı (5.000 altı → 0). */
-export function entitlementFor(amount: number): number {
-  return tierFor(amount)?.voucher ?? 0;
+export function entitlementFor(amount: number, purchaseIso?: string | null): number {
+  return tierFor(amount, purchaseIso)?.voucher ?? 0;
 }
 
 /** Hangi kademe? (ekranda "7.000 – 9.000" diye göstermek için) */
-export function tierFor(amount: number): VoucherTier | null {
+export function tierFor(amount: number, purchaseIso?: string | null): VoucherTier | null {
   if (!Number.isFinite(amount)) return null;
   const a = tierAmount(amount);
-  return VOUCHER_TIERS.find((t) => a >= t.min && (t.max === null || a < t.max)) ?? null;
+  return tiersOn(purchaseIso).find((t) => a >= t.min && (t.max === null || a < t.max)) ?? null;
 }
 
 const fmt = (n: number) =>
@@ -82,8 +107,24 @@ export function tierLabel(t: VoucherTier): string {
  * (kampanya değişirse) kalan `rest` olarak döner.
  */
 export function splitIntoDenominations(total: number): { parts: number[]; rest: number } {
+  const target = Math.round(total);
+  // Önce TAM karşılayan en az küpürlü bölme aranır: 1.250 → [750, 500]
+  // (büyükten küçüğe almak 1.000 + kalan 250 verirdi).
+  const exact = (left: number, from: number): number[] | null => {
+    if (left === 0) return [];
+    let best: number[] | null = null;
+    for (let i = from; i < VOUCHER_DENOMINATIONS.length; i++) {
+      const d = VOUCHER_DENOMINATIONS[i]!;
+      if (d > left) continue;
+      const tail = exact(left - d, i);
+      if (tail && (!best || tail.length + 1 < best.length)) best = [d, ...tail];
+    }
+    return best;
+  };
+  const found = exact(target, 0);
+  if (found) return { parts: found, rest: 0 };
   const parts: number[] = [];
-  let left = Math.round(total);
+  let left = target;
   for (const d of VOUCHER_DENOMINATIONS) {
     while (left >= d) {
       parts.push(d);
@@ -186,8 +227,8 @@ export type VoucherCheckResult = {
  * "pending": Mavi dosyası henüz gelmediği için karar verilemiyor.
  */
 export function checkVoucher(a: VoucherCheckInput): VoucherCheckResult {
-  const tier = a.receipt_amount == null ? null : tierFor(a.receipt_amount);
-  const entitlement = a.receipt_amount == null ? 0 : entitlementFor(a.receipt_amount);
+  const tier = a.receipt_amount == null ? null : tierFor(a.receipt_amount, a.receipt_date);
+  const entitlement = a.receipt_amount == null ? 0 : entitlementFor(a.receipt_amount, a.receipt_date);
   const deadline = a.receipt_date ? voucherDeadline(a.receipt_date) : null;
   const reasons: string[] = [];
 
