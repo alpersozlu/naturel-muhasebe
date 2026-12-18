@@ -16,7 +16,7 @@ export function GiftVoucherCheck() {
   const list = trpc.giftVoucher.list.useQuery({ status: filter, limit: 100 });
   const recheck = trpc.giftVoucher.recheck.useMutation({
     onSuccess: (r) => {
-      toast.success(r.resolved > 0 ? `${r.resolved} bekleyen çek sonuçlandı` : "Bekleyenlerin durumu değişmedi");
+      toast.success(r.resolved > 0 ? `${r.resolved} çekin durumu değişti` : "Açık çeklerin durumu değişmedi");
       void utils.giftVoucher.invalidate();
     },
     onError: (e) => toast.error(e.message),

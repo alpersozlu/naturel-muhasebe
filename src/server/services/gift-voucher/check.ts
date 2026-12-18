@@ -1,6 +1,11 @@
 import "server-only";
 import type { PrismaClient } from "@prisma/client";
-import { checkVoucher, parseVoucherBarcode, type VoucherCheckResult } from "@/lib/gift-voucher-rules";
+import {
+  checkVoucher,
+  missingReceiptJudgeable,
+  parseVoucherBarcode,
+  type VoucherCheckResult,
+} from "@/lib/gift-voucher-rules";
 
 const num = (d: { toNumber(): number } | null | undefined) => d?.toNumber() ?? 0;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -90,20 +95,34 @@ export async function findMaviReceipt(prisma: PrismaClient, ref: string) {
   return { receipt: null, ambiguous: hits.length > 1 };
 }
 
+/** Fatura No'nun başındaki Mavi mağaza kodu (9400…9403); biçim uymuyorsa null. */
+export function storeCodeOfRef(ref: string): string | null {
+  const clean = cleanReceiptRef(ref);
+  return FATURA_NO.test(clean) ? clean.slice(0, 4) : null;
+}
+
 /**
- * Mavi'nin o güne ait verisi sistemde var mı? "Fiş yok" ile "dosya henüz
- * gelmedi" ayrımı buna dayanır.
+ * Fiş BULUNAMADIĞINDA: "kayıtlarda yok" denebilir mi, yoksa o mağazanın
+ * dosyası mı bekleniyor? Ölçü için bkz. missingReceiptJudgeable.
  */
-export async function maviSourceLoaded(prisma: PrismaClient, aroundIso: string | null): Promise<boolean> {
-  if (!aroundIso) {
-    const recent = await prisma.maviReceipt.count({
-      where: { created_at: { gte: new Date(Date.now() - 3 * 86400000) } },
-    });
-    return recent > 0;
-  }
-  const from = new Date(`${aroundIso}T00:00:00.000Z`);
-  const to = new Date(from.getTime() + 2 * 86400000);
-  return (await prisma.maviReceipt.count({ where: { date: { gte: from, lte: to } } })) > 0;
+export async function missingReceiptSourceLoaded(
+  prisma: PrismaClient,
+  ref: string,
+  usedDate: string | null
+): Promise<boolean> {
+  const code = storeCodeOfRef(ref);
+  if (!code) return true;
+  // Mağaza kodu numaranın kendisinden okunur (store_code eski kayıtlarda boş olabilir).
+  const latest = await prisma.maviReceipt.findFirst({
+    where: { ref: { startsWith: `${code}0000` } },
+    orderBy: { date: "desc" },
+    select: { date: true },
+  });
+  return missingReceiptJudgeable({
+    store_code: code,
+    used_date: usedDate,
+    store_latest_receipt_date: latest ? iso(latest.date) : null,
+  });
 }
 
 export type ClaimInput = {
@@ -158,7 +177,7 @@ export async function previewClaim(prisma: PrismaClient, input: ClaimInput): Pro
     other_vouchers_total: otherTotal,
     voucher_amount: parsed.ok ? parsed.amount : 0,
     used_date: input.used_date ?? null,
-    source_loaded: await maviSourceLoaded(prisma, receipt ? iso(receipt.date) : null),
+    source_loaded: receipt ? true : await missingReceiptSourceLoaded(prisma, input.receipt_ref, input.used_date ?? null),
   });
 
   // "Verimizden eski" tahmini KALDIRILDI (18.11.2026): fiş numaraları tarih
@@ -188,26 +207,50 @@ export async function previewClaim(prisma: PrismaClient, input: ClaimInput): Pro
   };
 }
 
-/** Bekleyen kayıtları yeniden değerlendir (Mavi dosyası sonradan gelince). */
-export async function recheckPending(prisma: PrismaClient): Promise<{ checked: number; resolved: number }> {
-  const pending = await prisma.giftVoucherClaim.findMany({
-    where: { status: "pending" },
-    select: { id: true, barcode: true, amount: true, receipt_ref: true, used_date: true, is_manual: true },
+/** Fişi bulunamadığı için kırmızıda kalan kayıtlar kaç gün geriye dek yeniden denenir. */
+const UNLINKED_RECHECK_DAYS = 45;
+
+export type RecheckChange = { id: string; barcode: string | null; from: string; to: string; receipt_ref: string };
+
+/**
+ * Açık kayıtları yeniden değerlendir. Mavi bayi dosyası her yazıldığında
+ * kendiliğinden çalışır (process-upload); sayfadaki düğme de bunu çağırır.
+ *
+ * Kapsam: "bekliyor" olanlar + fişi BULUNAMADIĞI için kırmızıda kalanlar (son
+ * 45 gün, yönetici onayı olmayanlar). İkinci küme şart: bir fiş kendi gününden
+ * sonraki bir dosyada da çıkabiliyor, o zaman "kayıtlarda yok" kararı eskir.
+ * Fişi bulunmuş kırmızılar (tutar yetmiyor, süre geçmiş) buraya girmez.
+ */
+export async function recheckPending(
+  prisma: PrismaClient,
+  opts: { dryRun?: boolean } = {}
+): Promise<{ checked: number; resolved: number; changes: RecheckChange[] }> {
+  const since = new Date(Date.now() - UNLINKED_RECHECK_DAYS * 86400000);
+  const open = await prisma.giftVoucherClaim.findMany({
+    where: {
+      OR: [
+        { status: "pending" },
+        { status: "fail", mavi_receipt_id: null, overridden_at: null, created_at: { gte: since } },
+      ],
+    },
+    select: { id: true, barcode: true, amount: true, receipt_ref: true, used_date: true, is_manual: true, status: true },
   });
-  let resolved = 0;
-  for (const c of pending) {
+  const changes: RecheckChange[] = [];
+  for (const c of open) {
     const p = await previewClaim(prisma, {
       voucher_barcode: c.is_manual ? null : c.barcode,
       manual_amount: c.is_manual ? num(c.amount) : null,
       receipt_ref: c.receipt_ref,
       used_date: c.used_date ? iso(c.used_date) : null,
     });
-    if (p.check.status === "pending") continue;
+    // Fiş hâlâ yoksa ve karar da aynıysa dokunma.
+    if (p.check.status === c.status && !p.receipt) continue;
+    changes.push({ id: c.id, barcode: c.barcode, from: c.status, to: p.check.status, receipt_ref: c.receipt_ref });
+    if (opts.dryRun) continue;
     await prisma.giftVoucherClaim.update({
       where: { id: c.id },
       data: { status: p.check.status, reasons: p.check.reasons, mavi_receipt_id: p.receipt?.id ?? null },
     });
-    resolved++;
   }
-  return { checked: pending.length, resolved };
+  return { checked: open.length, resolved: changes.filter((x) => x.from !== x.to).length, changes };
 }

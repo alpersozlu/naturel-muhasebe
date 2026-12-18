@@ -18,6 +18,7 @@ import { applyAuthenticity } from "@/server/services/authenticity/apply";
 import { forwardDealerReport } from "@/server/services/mavi-iskonto/forward";
 import { saveReportReps } from "@/server/services/dealer-report/daily-reps";
 import { saveMaviReceipts } from "@/server/services/dealer-report/mavi-receipts";
+import { recheckPending } from "@/server/services/gift-voucher/check";
 import { isSapOriginal, xlsxOrigin } from "@/server/services/xlsx-origin";
 import { reconcileExtraRowsWithSap, reconcileLoyaltyWireWithSap } from "./extra-rows";
 import { parseCheque } from "./parsers/cheque";
@@ -1640,6 +1641,14 @@ async function runDealerDailyReport(upload: Upload, buffer: Buffer, opts: { skip
     await saveMaviReceipts(prisma, { storeId: dr.store_id, report, uploadId: upload.id });
   } catch (e) {
     console.error("[OCR] dealer report: Mavi fişleri kaydedilemedi", e);
+  }
+
+  // Yeni fişler geldi: fişini bekleyen hediye çekleri şimdi sonuçlanır
+  // (17.12.2026 — aynı gün kullanılan çekler "kayıtlarda yok" diye kalmıştı).
+  try {
+    await recheckPending(prisma);
+  } catch (e) {
+    console.error("[OCR] dealer report: bekleyen hediye çekleri yeniden değerlendirilemedi", e);
   }
 
   // The summary may already be on file with the two look-alike rows swapped.

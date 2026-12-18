@@ -128,6 +128,34 @@ export type VoucherCheckInput = {
   source_loaded: boolean;
 };
 
+/**
+ * Okutulan fiş numarası kayıtlarda YOKSA: "böyle bir fiş yok" demeye yetecek
+ * veri geldi mi, yoksa o mağazanın dosyası mı bekleniyor?
+ *
+ * 17.12.2026 — Derimod Lefkoşa: üç çek, Mavi'deki alışverişle AYNI GÜN
+ * kullanıldı. Mavi Lefkoşa'nın o günkü bayi dosyası ertesi sabah geldi, ama
+ * çekler okutulduğu an "bu numara Mavi kayıtlarında yok" diye kırmızıya
+ * düşmüştü: eski ölçü "son üç günde HERHANGİ bir mağazadan fiş geldi mi" idi,
+ * başka mağazaların dosyası her gün geldiği için hep "geldi" çıkıyordu.
+ *
+ * Yeni ölçü: fişin mağazası numaranın başındadır (94xx). O mağazanın
+ * kayıtlı en yeni fişi çekin kullanıldığı günden ESKİYSE dosya bekleniyor
+ * demektir. Numara Fatura No biçiminde değilse beklenecek dosya yoktur.
+ */
+export function missingReceiptJudgeable(a: {
+  /** Fatura No'nun başındaki mağaza kodu; biçim uymuyorsa null. */
+  store_code: string | null;
+  /** Çekin Derimod'da kullanıldığı gün (YYYY-MM-DD). */
+  used_date: string | null;
+  /** O Mavi mağazasının kayıtlı en yeni fiş günü (YYYY-MM-DD); hiç yoksa null. */
+  store_latest_receipt_date: string | null;
+}): boolean {
+  if (!a.store_code) return true;
+  if (!a.store_latest_receipt_date) return false;
+  if (!a.used_date) return true;
+  return a.store_latest_receipt_date >= a.used_date;
+}
+
 export type VoucherCheckResult = {
   status: "ok" | "pending" | "fail";
   /** Kullanıcıya gösterilecek kısa sebepler; "ok" iken boş. */
