@@ -43,7 +43,7 @@ const MONTHS_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", 
 const prevMonthOf = (y: number, m: number) => (m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 });
 
 // ───────────────── Renkler ─────────────────
-const VIZ_VARS = {
+export const VIZ_VARS = {
   "--viz-pos": "#2a78d6",
   "--viz-cash": "#1baf7a",
   "--viz-other": "#eb6834",
@@ -61,11 +61,11 @@ function brandColor(name: string | undefined): string {
   if (n.includes("derimod")) return "var(--viz-derimod)";
   return "var(--viz-brand-other)";
 }
-const AXIS_TICK = { fill: "hsl(var(--muted-foreground))", fontSize: 11 };
-const GRID = "hsl(var(--border))";
+export const AXIS_TICK = { fill: "hsl(var(--muted-foreground))", fontSize: 11 };
+export const GRID = "hsl(var(--border))";
 
 // ───────────────── Ortak parçalar ─────────────────
-function Panel({ title, subtitle, actions, className, children }: { title: string; subtitle?: ReactNode; actions?: ReactNode; className?: string; children: ReactNode }) {
+export function Panel({ title, subtitle, actions, className, children }: { title: string; subtitle?: ReactNode; actions?: ReactNode; className?: string; children: ReactNode }) {
   return (
     <section aria-label={title} className={cn("rounded-2xl border border-border bg-card p-5 shadow-sm", className)}>
       <header className="mb-4 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
@@ -98,7 +98,7 @@ function Legend({ items }: { items: Array<{ label: string; color: string }> }) {
 }
 
 type TipRow = { label: string; value: number; color?: string };
-function InkTooltip({ title, rows, total }: { title: string; rows: TipRow[]; total?: number }) {
+export function InkTooltip({ title, rows, total }: { title: string; rows: TipRow[]; total?: number }) {
   return (
     <div className="min-w-[200px] rounded-xl bg-popover px-3 py-2 text-xs text-popover-foreground shadow-lg ring-1 ring-border">
       <p className="mb-1.5 font-medium">{title}</p>
@@ -124,7 +124,7 @@ function InkTooltip({ title, rows, total }: { title: string; rows: TipRow[]; tot
 }
 
 /** Grafiğin ekran okuyucu karşılığı — renk ve fareye bağlı bilgi kalmasın. */
-function SrTable({ caption, head, rows }: { caption: string; head: string[]; rows: Array<Array<string | number>> }) {
+export function SrTable({ caption, head, rows }: { caption: string; head: string[]; rows: Array<Array<string | number>> }) {
   return (
     <table className="sr-only">
       <caption>{caption}</caption>

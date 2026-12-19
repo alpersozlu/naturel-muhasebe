@@ -6,6 +6,8 @@ import { router, adminProcedure, protectedProcedure } from "../trpc";
 import { withAudit, withAuditProtected } from "../middleware/audit";
 import { downloadFromStorage, uploadBufferToStorage } from "@/server/services/storage";
 import { buildMeritCheck } from "@/server/services/merit/check";
+import { buildHotelRevenue, emptyHotelRevenue } from "@/server/services/merit/revenue";
+import { analyticsFilterSchema } from "@/lib/zod-schemas/analytics";
 import { normalizeName, ocrMeritCard, photoDateFromName } from "@/server/services/merit/cards";
 import { assertCanAccessStore, getAccessibleStoreIds, isAdmin } from "@/lib/auth/permissions";
 import { matchCardToSales } from "@/server/services/merit/store-match";
@@ -129,6 +131,20 @@ export const meritRouter = router({
     if (!isAdmin(ctx.user)) storeIds = await getAccessibleStoreIds(ctx.user);
     if (input.store_id) storeIds = storeIds ? storeIds.filter((s) => s === input.store_id) : [input.store_id];
     return buildMeritCheck(ctx.prisma, { store_ids: storeIds, date_from: input.date_from, date_to: input.date_to });
+  }),
+
+  /**
+   * Otel anlaşmalı satışların geliri (Gelir Analizi): müşterinin ödediği, iadeler düşülmüş;
+   * seçili ay + yıl, kurum / mağaza / ay kırılımı.
+   */
+  revenue: adminProcedure.input(analyticsFilterSchema).query(async ({ ctx, input }) => {
+    const filter = { ...input };
+    if (!isAdmin(ctx.user) && !filter.store_id) {
+      const ids = await getAccessibleStoreIds(ctx.user);
+      if (ids.length === 0) return emptyHotelRevenue(input.year, input.month);
+      filter.store_id = ids[0];
+    }
+    return buildHotelRevenue(ctx.prisma, filter);
   }),
 
   /**

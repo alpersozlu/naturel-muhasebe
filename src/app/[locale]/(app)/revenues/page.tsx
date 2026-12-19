@@ -7,6 +7,7 @@ import {
   type AnalyticsSelection,
 } from "@/components/analytics/analytics-filters";
 import { RevenueDashboard } from "@/components/analytics/revenue-dashboard";
+import { HotelRevenueBlock } from "@/components/analytics/hotel-revenue-block";
 import { ExportExcelButton } from "@/components/analytics/export-button";
 import { trpc } from "@/lib/trpc";
 
@@ -44,6 +45,12 @@ export default function RevenuesPage() {
       </div>
       <AnalyticsFilters value={sel} onChange={setSel} />
       <RevenueDashboard
+        brandId={sel.brandId}
+        storeId={sel.storeId}
+        year={sel.year}
+        month={sel.month}
+      />
+      <HotelRevenueBlock
         brandId={sel.brandId}
         storeId={sel.storeId}
         year={sel.year}

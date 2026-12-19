@@ -16,6 +16,7 @@ export type StoreMatchStatus = "approved" | "confirmed" | "extra_mismatch" | "no
 export type StoreMatchInvoice = {
   invoice_ref: string;
   invoice_date: string;
+  /** müşterinin ödediği (Σ net tutar, KDV dahil) */
   total: number;
   /** yönetim notu (sahibi yazar) */
   mgmt_note: string | null;
@@ -71,7 +72,7 @@ export async function matchCardToSales(
     : [];
   if ((!readable && manualRefs.length === 0) || !card.store_id) return { status: readable ? "not_found" : "unreadable", invoices: [], from: iso(from), to: iso(to) };
 
-  const select = { invoice_ref: true, item_code: true, invoice_date: true, customer_name: true, qty: true, price: true, amount_vi: true, line_disc: true, doc_disc: true, mgmt_note: true, invoice_note: true, discount_reason: true, campaign: true } as const;
+  const select = { invoice_ref: true, item_code: true, invoice_date: true, customer_name: true, qty: true, price: true, amount_vi: true, net_amount: true, line_disc: true, doc_disc: true, mgmt_note: true, invoice_note: true, discount_reason: true, campaign: true } as const;
   const [windowLines, manualLines] = await Promise.all([
     readable
       ? prisma.nebimSaleLine.findMany({
@@ -114,7 +115,8 @@ export async function matchCardToSales(
     if (!inv.mgmt_note && l.mgmt_note) inv.mgmt_note = l.mgmt_note.replace(/\s+/g, " ").trim().slice(0, 120);
     if (isMeritCampaign(l.campaign)) inv.via_campaign = true;
     if (noteApproves(l.mgmt_note)) inv.note_ok = true;
-    inv.total = Math.round((inv.total + Number(l.amount_vi ?? 0)) * 100) / 100;
+    // fiş tutarı = müşterinin ödediği (net); amount_vi etiket tutarıdır
+    inv.total = Math.round((inv.total + Number(l.net_amount ?? 0)) * 100) / 100;
     const lineBase = Number(l.price ?? 0) * Number(l.qty ?? 0) - Number(l.line_disc ?? 0);
     inv._base += lineBase;
     inv._doc += Number(l.doc_disc ?? 0);

@@ -232,7 +232,9 @@ export type MeritInvoiceView = {
   salesperson_name: string | null;
   lines: number;
   units: number;
-  total: number; // Σ Tutar (KDV dahil, satılan)
+  total: number; // Σ Tutar (KDV dahil) — ETİKET tutarı, indirim öncesi
+  /** müşterinin ödediği (Σ net tutar, KDV dahil) — gelir budur */
+  paid: number;
   discount: number; // Σ satır + dip iskonto (tüm satırlar)
   note: string | null; // merit geçen not (yönetim / fiş)
   /** yönetim notu (sahibi yazar) — "%10 Merit" */
@@ -280,6 +282,8 @@ export type MeritCheck = {
     accepted_no_card: number;
     rejected: number;
     total: number;
+    /** müşterinin ödediği toplam (KDV dahil) */
+    paid_total: number;
     discount_total: number;
   };
   invoices: MeritInvoiceView[];
@@ -315,6 +319,7 @@ export async function buildMeritCheck(
     qty: true,
     price: true,
     amount_vi: true,
+    net_amount: true,
     line_disc: true,
     doc_disc: true,
     mgmt_note: true,
@@ -371,6 +376,7 @@ export async function buildMeritCheck(
       lines: 0,
       units: 0,
       total: 0,
+      paid: 0,
       discount: 0,
       note: merit ? merit.replace(/\s+/g, " ").trim().slice(0, 160) : viaCampaign ? "MERİT KAMPANYASI (kasada çek + sicil)" : null,
       mgmt_note: mgmtNote?.replace(/\s+/g, " ").trim().slice(0, 160) ?? null,
@@ -395,6 +401,7 @@ export async function buildMeritCheck(
       inv.lines += 1;
       inv.units += num(l.qty);
       inv.total += num(l.amount_vi);
+      inv.paid += num(l.net_amount);
       // satır iskontosu = kampanya (kampanyalı Merit dahil); dip iskonto = satırlara dağıtılmış manuel ek indirim
       inv.discount += num(l.line_disc) + num(l.doc_disc);
       const lineBase = num(l.price) * num(l.qty) - num(l.line_disc);
@@ -443,7 +450,7 @@ export async function buildMeritCheck(
   for (const inv of Array.from(byRef.values())) {
     const { _base, _doc, _elig, ...rest } = inv;
     const ex = extraCheck(inv.via_campaign, _base, _doc, _elig);
-    const v: MeritInvoiceView = { ...rest, total: r2(inv.total), discount: r2(inv.discount), units: r2(inv.units), ...ex };
+    const v: MeritInvoiceView = { ...rest, total: r2(inv.total), paid: r2(inv.paid), discount: r2(inv.discount), units: r2(inv.units), ...ex };
     // Sahibi (20.10.2026): kart yalnız Merit'e değil, tüm anlaşmalı kurumlara (Cratos, Lord's Palace…) aranır.
     v.required = meritRuleApplies(v.store_code, v.invoice_date);
     const review = reviewByRef.get(v.invoice_ref) ?? null;
@@ -527,6 +534,7 @@ export async function buildMeritCheck(
     accepted_no_card: invoices.filter((i) => i.status === "ok_no_card").length,
     rejected: invoices.filter((i) => i.status === "rejected").length,
     total: r2(invoices.reduce((s, i) => s + i.total, 0)),
+    paid_total: r2(invoices.reduce((s, i) => s + i.paid, 0)),
     discount_total: r2(invoices.reduce((s, i) => s + i.discount, 0)),
   };
   return {

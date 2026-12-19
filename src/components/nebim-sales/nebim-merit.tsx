@@ -145,7 +145,8 @@ export function NebimMerit({ filters }: { filters: NebimSalesSelection }) {
   }
   const k = data.kpi;
   const busy = !!progress;
-  const sum = (list: MeritInvoiceView[]) => list.reduce((s, i) => s + i.total, 0);
+  // "satış" = müşterinin ödediği; etiket tutarı (total) indirim öncesidir
+  const sum = (list: MeritInvoiceView[]) => list.reduce((s, i) => s + i.paid, 0);
   const missingCount = groups.invoicesNoCard.filter((i) => i.status === "missing").length;
   const rowProps = (inv: MeritInvoiceView) => ({
     inv,
@@ -204,7 +205,7 @@ export function NebimMerit({ filters }: { filters: NebimSalesSelection }) {
 
         {/* KPI */}
         <div className="grid grid-cols-2 gap-px border-b bg-border sm:grid-cols-3 lg:grid-cols-6">
-          <Kpi label="Anlaşmalı fiş" value={String(k.invoices)} sub={`${money(k.total)} ₺ · ${Object.entries(k.other_hotels).map(([h, n]) => `${h} ${n}`).join(" · ")}`} />
+          <Kpi label="Anlaşmalı fiş" value={String(k.invoices)} sub={`${money(k.paid_total)} ₺ ödenen · ${Object.entries(k.other_hotels).map(([h, n]) => `${h} ${n}`).join(" · ")}`} />
           <Kpi label="Kart / liste ile onaylı" value={String(groups.matched.length)} tone="text-emerald-700" sub={`${money(sum(groups.matched))} ₺ · kart ${k.with_card} · liste ${k.with_list}`} />
           <Kpi label="Kartı var · fişi yok" value={String(groups.cardsNoInvoice.length)} tone={groups.cardsNoInvoice.length ? "text-amber-700" : "text-emerald-700"} sub="kart yüklü, Merit fişi yok" />
           <Kpi label="Fişi var · kartı yok" value={String(groups.invoicesNoCard.length)} tone={missingCount ? "text-rose-700" : "text-emerald-700"} sub={missingCount ? `${missingCount} tanesi kontrol edilmeli` : "hepsi karara bağlı"} />
@@ -218,7 +219,7 @@ export function NebimMerit({ filters }: { filters: NebimSalesSelection }) {
               k.via_campaign ? `${k.via_campaign} fiş Nebim kampanyasıyla` : null,
             ].filter(Boolean).join(" · ") || "dip iskonto ≈ %10"}
           />
-          <Kpi label="İndirim toplamı" value={`${money(k.discount_total)} ₺`} sub="satır + dip iskonto" />
+          <Kpi label="İndirim toplamı" value={`${money(k.discount_total)} ₺`} sub={`etiket ${money(k.total)} ₺ · satır + dip iskonto`} />
         </div>
 
         {/* 1) Kartı var + fişi var */}
@@ -445,9 +446,11 @@ function InvoiceRow({ inv, onPick, onAccept, onReject, onClear }: { inv: MeritIn
           {inv.lines} satır · {inv.note ?? "—"}
         </div>
       </div>
-      <div className="w-36 shrink-0 text-right tabular-nums">
-        <div>{money(inv.total)} ₺</div>
-        <div className="text-xs text-rose-700">−{money(inv.discount)}</div>
+      <div className="w-44 shrink-0 text-right tabular-nums">
+        <div title="Müşterinin ödediği (KDV dahil)">{money(inv.paid)} ₺</div>
+        <div className="text-xs text-muted-foreground" title="Etiket tutarı − indirim (satır + dip)">
+          etiket {money(inv.total)} <span className="text-rose-700">−{money(inv.discount)}</span>
+        </div>
       </div>
       <div className="flex w-64 shrink-0 items-center gap-2">
         {inv.card ? (
@@ -593,7 +596,7 @@ function CardPicker({ inv, cards, onClose, onPick }: { inv: MeritInvoiceView; ca
         <DialogHeader>
           <DialogTitle>Kart seç — {inv.customer_name ?? inv.invoice_ref}</DialogTitle>
           <DialogDescription>
-            {dmy(inv.invoice_date)} · {inv.store_name} · {money(inv.total)} ₺. Fişteki ada en çok benzeyen kartlar üstte.
+            {dmy(inv.invoice_date)} · {inv.store_name} · {money(inv.paid)} ₺. Fişteki ada en çok benzeyen kartlar üstte.
           </DialogDescription>
         </DialogHeader>
         <Input autoFocus placeholder="Ad ya da sicil no ara" value={qs} onChange={(e) => setQs(e.target.value)} />
