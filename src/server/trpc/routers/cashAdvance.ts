@@ -188,6 +188,19 @@ export const cashAdvanceRouter = router({
       const un = await unlinkCashAdvanceFromPayroll(ctx.prisma, input.id);
       if (un.blocked) throw new TRPCError({ code: "BAD_REQUEST", message: un.blocked });
       await ctx.prisma.cashAdvance.delete({ where: { id: input.id } });
+      // Silme iz bıraksın (20.12.2026: Mavi Mağusa personel ödemelerini silip yeniden
+      // girdi, kayıtta hiç görünmüyordu). Günlük hatası silmeyi bozmaz.
+      await ctx.prisma.auditLog
+        .create({
+          data: {
+            user_id: ctx.user.id,
+            action: "delete",
+            entity_type: "CashAdvance",
+            entity_id: adv.id,
+            before_json: JSON.parse(JSON.stringify({ ...adv, daily_record: undefined, date: adv.daily_record.date, store_id: adv.daily_record.store_id, payroll_entry_removed: un.removed })),
+          },
+        })
+        .catch((e) => console.error("[cashAdvance.delete] denetim kaydı yazılamadı", e));
       // Kasadan günlük ödeme silindi: o ayın bordro satırı kalan günlere göre yeniden yazılır.
       if (adv.worked_days != null && adv.payroll_employee_id) {
         const d = adv.daily_record.date;

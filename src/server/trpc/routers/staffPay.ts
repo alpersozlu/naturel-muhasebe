@@ -191,6 +191,27 @@ export const staffPayRouter = router({
             message: `${fullName} mağazanın listesinde zaten var — yeni kişi eklemek yerine listeden seçin.`,
           });
         }
+        // BAŞKA MAĞAZADA aynı kişi (sahibi, 20.12.2026): Güler Tanem Göçmen Derimod
+        // Mağusa kadrosundaydı, Aralık maaşı elden ödendi diye işaretliydi; Mavi Mağusa
+        // "listede yok" deyip ikinci kart açtı ve kasadan bir daha ödedi. Kişi başka
+        // mağazanın kadrosunda (ya da son 62 günde ayrılmış) ise yeni kart açılmaz.
+        const elsewhere = await ctx.prisma.payrollEmployee.findMany({
+          where: {
+            store_id: { not: input.store_id },
+            deleted_at: null,
+            OR: [{ status: { in: ["active", "inactive"] } }, { status: "left", OR: [{ end_date: null }, { end_date: { gte: since } }] }],
+          },
+          select: { full_name: true, status: true, end_date: true, store: { select: { name: true } } },
+        });
+        const other = elsewhere.find((s) => normName(s.full_name) === normName(fullName));
+        if (other) {
+          const where = other.store?.name ?? "başka bir mağaza";
+          const left = other.status === "left" && other.end_date ? ` (ayrıldı ${dmy(isoDate(other.end_date))})` : "";
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: `${fullName} ${where} kadrosunda kayıtlı${left}. Aynı kişiye ikinci kart açılamaz — maaşı orada işleniyor, ödemeden önce yöneticiye sorun.`,
+          });
+        }
         const store = await ctx.prisma.store.findUniqueOrThrow({
           where: { id: input.store_id },
           select: { brand: { select: { name: true } } },

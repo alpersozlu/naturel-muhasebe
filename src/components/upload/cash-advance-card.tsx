@@ -497,7 +497,11 @@ export function CashAdvanceCard({
                     <span className="font-medium truncate">
                       {TRY_FORMATTER.format(Number(a.amount))} {a.currency} · {categoryLabel(a.category, a.pay_kind)}
                     </span>
-                    {a.payroll_linked ? (
+                    {a.worked_days != null ? (
+                      <span className="shrink-0 rounded border border-indigo-200 bg-white px-1 py-px text-xs font-medium text-indigo-800">
+                        Personel Ödemesi
+                      </span>
+                    ) : a.payroll_linked ? (
                       <span className="shrink-0 rounded border border-emerald-200 bg-white px-1 py-px text-xs font-medium text-emerald-800">
                         Bordroda
                       </span>
@@ -514,7 +518,17 @@ export function CashAdvanceCard({
                     ·{" "}
                     {formatDistanceToNow(a.created_at, { addSuffix: true, locale: tr })}
                   </div>
+                  {a.worked_days != null ? (
+                    // Personel Ödemesi kartında girilen ödeme kasadan çıkış olarak burada da
+                    // görünür — AYNI kayıttır, ikinci ödeme değildir. Mağaza kopya sanıp buradan
+                    // silince kasa açık veriyordu (Mavi Mağusa, 20.12.2026). Silmek yalnız
+                    // Personel Ödemesi kartından.
+                    <div className="text-muted-foreground">
+                      Aynı kayıt, ikinci ödeme değil · silmek için Personel Ödemesi kartı
+                    </div>
+                  ) : null}
                 </div>
+                {a.worked_days != null ? null : (
                 <Button
                   variant="ghost"
                   size="icon"
@@ -536,6 +550,7 @@ export function CashAdvanceCard({
                 >
                   <Trash2 className="h-3 w-3" />
                 </Button>
+                )}
               </div>
             ))}
           </div>
