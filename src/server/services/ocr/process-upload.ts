@@ -24,6 +24,8 @@ import { reconcileExtraRowsWithSap, reconcileLoyaltyWireWithSap } from "./extra-
 import { parseCheque } from "./parsers/cheque";
 import { reconcileReceiptAmount } from "./amount-words";
 import { reconcileExpenseAmount } from "./expense-amount";
+import { expenseFxRate } from "./expense-fx";
+import { fxToTry } from "@/lib/fx-cash";
 import {
   parseMaviSapBuffer,
   pickDay,
@@ -1238,7 +1240,22 @@ async function runExpense(upload: Upload, buffer: Buffer, cachedRaw?: unknown): 
   const finalDescription =
     userMeta?.expense_description || parsed.description;
 
-  const amount_try = parsed.currency === "TRY" ? parsed.amount : parsed.amount; // FX Phase 5
+  // DÖVİZLİ FATURA (sahibi, 20.12.2026: Mavi Mağusa 19.12 Durmazz faturası
+  // 50 $ → 50 ₺ yazılmıştı; çevrim hiç yapılmıyordu). Kasadaki döviz gibi
+  // ŞİRKET ALIŞ KURUYLA çevrilir (Günlük Nakit ile aynı kur); o güne şirket
+  // kuru yoksa KKTCMB satış kuru. Kur bulunamazsa fatura kaydedilmez —
+  // dolar tutarı TL diye yazılmasın.
+  const fx = await expenseFxRate(parsed.currency, parsed.expense_date);
+  if (fx === null) {
+    throw new Error(
+      `Fatura ${parsed.currency} cinsinden, ama ${fmtDateTr(parsed.expense_date)} için kur bulunamadı — yöneticiye bildirin.`
+    );
+  }
+  const amount_try = fx.rate === 1 ? parsed.amount : fxToTry(parsed.amount, fx.rate);
+  if (fx.rate !== 1) {
+    const fxNote = `${parsed.amount.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${parsed.currency} × ${fx.rate.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} (${fx.source}) = ${amount_try.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺.`;
+    amountNote = amountNote ? `${amountNote} ${fxNote}` : fxNote;
+  }
   const fields = {
     category: finalCategory,
     vendor: parsed.vendor,
@@ -1246,6 +1263,7 @@ async function runExpense(upload: Upload, buffer: Buffer, cachedRaw?: unknown): 
     amount: parsed.amount,
     currency: parsed.currency,
     amount_try,
+    fx_rate_used: fx.rate === 1 ? null : fx.rate,
     expense_date: new Date(`${parsed.expense_date}T00:00:00.000Z`),
     description: finalDescription,
     vat_rate: parsed.vat_rate,
