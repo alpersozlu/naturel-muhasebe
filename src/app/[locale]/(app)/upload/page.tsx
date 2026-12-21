@@ -12,6 +12,8 @@ import { DayCards } from "@/components/upload/day-cards";
 import { UploadList } from "@/components/upload/upload-list";
 import { ReconciliationPanel } from "@/components/upload/reconciliation-panel";
 import { MergeWizard } from "@/components/upload/merge-wizard";
+import { AddMergeDay } from "@/components/upload/add-merge-day";
+import { MERGE_DAYS_DEFAULT } from "@/lib/merge-limits";
 
 function todayIso(): string {
   const d = new Date();
@@ -51,6 +53,10 @@ export default function UploadPage() {
   const openMerge = trpc.mergeGroup.getOpenForStore.useQuery(
     { store_id: sel.storeId },
     { enabled: (isDerimod || isMavi) && !!sel.storeId }
+  );
+  const mergeLimit = trpc.mergeGroup.maxDays.useQuery(
+    { store_id: sel.storeId },
+    { enabled: isMavi && !!sel.storeId && !!openMerge.data }
   );
   const fmtTr = (d: string | Date) =>
     new Date(d).toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
@@ -142,6 +148,14 @@ export default function UploadPage() {
                 </button>
               );
             })}
+            {/* Kapanış bir gün daha uzadıysa: gün gruba eklenir, belgeler yerinde kalır. */}
+            <AddMergeDay
+              groupId={openMerge.data.id}
+              tone="orange"
+              days={openMerge.data.daily_records.map((d) => new Date(d.date).toISOString().slice(0, 10))}
+              maxDays={mergeLimit.data?.max_days ?? MERGE_DAYS_DEFAULT}
+              onAdded={(g) => setSel({ ...sel, date: g.added_date })}
+            />
           </span>
         </div>
       ) : null}

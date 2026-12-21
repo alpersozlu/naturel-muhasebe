@@ -16,7 +16,7 @@ export const mergeGroupCreateSchema = z
      * günler gruba girmez (kendi günleri olarak kalır).
      */
     // Üst sınır en geniş mağazanınki; mağazanın KENDİ sınırını sunucu uygular
-    // (maxMergeDays — Derimod Lefkoşa 4, diğerleri 3).
+    // (maxMergeDays — bkz. merge-limits).
     dates: z
       .array(dateOnly)
       .min(2, "En az 2 gün seçilmeli")
@@ -67,6 +67,18 @@ export const mergeGroupForStoreDateSchema = z.object({
 });
 
 export const mergeGroupIdSchema = z.object({ id: z.string().uuid() });
+
+/** Açık birleşmeye gün ekleme ("+ Gün ekle"). */
+export const mergeGroupAddDaySchema = z.object({
+  id: z.string().uuid(),
+  date: dateOnly,
+  /**
+   * Grubun özeti eski son güne yüklenmişse, sona gün eklenince o özet eksik
+   * kalır (yeni günü kapsamaz). Mağaza ekranda onaylayınca true gelir ve özet
+   * kaldırılır; yenisi yeni son güne yüklenir.
+   */
+  replace_summary: z.boolean().optional(),
+});
 
 /** "Bu günü şu önceki günle birleştirirsem ne olur?" (Mavi Kasa Birleşmesi kartı) */
 export const mergeProbeSchema = z.object({

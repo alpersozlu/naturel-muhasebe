@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { DayCards } from "./day-cards";
+import { AddMergeDay } from "./add-merge-day";
 import { UploadList } from "./upload-list";
 import { ReconciliationPanel } from "./reconciliation-panel";
 
@@ -37,6 +38,16 @@ type GroupDay = {
   merge_index: number;
   isLast: boolean;
 };
+
+function toGroupDays(records: { id: string; date: Date | string; merge_index: number | null }[]): GroupDay[] {
+  const sorted = [...records].sort((a, b) => (a.merge_index ?? 0) - (b.merge_index ?? 0));
+  return sorted.map((d, i) => ({
+    id: d.id,
+    date: new Date(d.date).toISOString().slice(0, 10),
+    merge_index: d.merge_index ?? i + 1,
+    isLast: i === sorted.length - 1,
+  }));
+}
 
 /**
  * Gün Birleşmesi Sihirbazı (Derimod).
@@ -67,7 +78,7 @@ export function MergeWizard({
   // range. Progress used to live only in this component's state and was
   // lost on every reload (see mergeGroup.getOpenForStore).
   const openGroup = trpc.mergeGroup.getOpenForStore.useQuery({ store_id: storeId }, { enabled: !!storeId });
-  // Gün sınırı mağazaya göre (Derimod Lefkoşa 4, diğerleri 3 — sahibi, 14.11.2026).
+  // Gün sınırı mağazaya göre sorulur (şu an her mağazada 5 — bkz. merge-limits).
   const limitQ = trpc.mergeGroup.maxDays.useQuery({ store_id: storeId }, { enabled: !!storeId });
   const maxDays = limitQ.data?.max_days ?? MERGE_DAYS_DEFAULT;
   useEffect(() => {
@@ -233,7 +244,7 @@ export function MergeWizard({
               </Button>
             </div>
           ) : (
-            <div className={`grid grid-cols-1 gap-3 items-end ${maxDays >= 4 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
+            <div className={`grid grid-cols-1 gap-3 items-end ${maxDays >= 5 ? "sm:grid-cols-3 lg:grid-cols-6" : maxDays >= 4 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
               {Array.from({ length: maxDays }, (_, i) => (
                 <div key={i} className="space-y-1.5">
                   <Label className="text-xs">
@@ -321,6 +332,19 @@ export function MergeWizard({
                   </button>
                 );
               })}
+              {/* Birleşme uzadıysa: iptal edip baştan kurmadan gün eklenir. */}
+              <AddMergeDay
+                groupId={groupId}
+                days={days.map((d) => d.date)}
+                maxDays={maxDays}
+                onAdded={(g) => {
+                  const mapped = toGroupDays(g.daily_records);
+                  setDays(mapped);
+                  // Eklenen günün sayfasına geç: belgeleri oraya yüklenecek.
+                  const at = mapped.findIndex((d) => d.date === g.added_date);
+                  setActiveStep(at === -1 ? mapped.length - 1 : at);
+                }}
+              />
             </div>
             <Button
               size="sm"

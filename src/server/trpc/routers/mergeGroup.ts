@@ -2,22 +2,30 @@ import { TRPCError } from "@trpc/server";
 import type { PrismaClient } from "@prisma/client";
 import { waitUntil } from "@vercel/functions";
 import { router, protectedProcedure } from "../trpc";
+import { withAuditProtected } from "../middleware/audit";
 import {
+  mergeGroupAddDaySchema,
   mergeGroupCreateSchema,
   mergeGroupForStoreDateSchema,
   mergeGroupIdSchema,
   mergeProbeSchema,
 } from "@/lib/zod-schemas/merge-group";
 import { assertCanAccessStore, isAdmin } from "@/lib/auth/permissions";
-import { MERGE_DAYS_DEFAULT, maxMergeDays, mergeLimitMessage } from "@/lib/merge-limits";
+import { MERGE_DAYS_DEFAULT, maxMergeDays, mergeLimitMessage, planMergeExtension } from "@/lib/merge-limits";
 import { LOCK_ENFORCEMENT_FROM } from "@/server/services/daily-record";
 import { processUpload } from "@/server/services/ocr/process-upload";
+import { deleteFromStorage } from "@/server/services/storage";
+import { computeDay, persistVerification } from "@/server/services/verification/compute";
 
 /**
  * The SAP dealer report on the last day of a merged group is the total of the
  * whole group (process-upload → runDealerDailyReport). A report that was read
  * before the group existed — or is left behind when the group is dissolved —
  * covers the wrong span, so it is read again from the stored file.
+ *
+ * Read one after another, in the order of the ids given: the last day's total
+ * is composed from the earlier days' stored reports, so an earlier day has to
+ * be read (as that day alone) before the last one is.
  */
 async function rereadDealerReports(prisma: PrismaClient, dailyRecordIds: string[]): Promise<void> {
   if (dailyRecordIds.length === 0) return;
@@ -27,12 +35,24 @@ async function rereadDealerReports(prisma: PrismaClient, dailyRecordIds: string[
       type: "dealer_daily_report",
       status: { in: ["parsed", "confirmed"] },
     },
-    select: { id: true },
+    select: { id: true, daily_record_id: true },
   });
+  uploads.sort((a, b) => dailyRecordIds.indexOf(a.daily_record_id) - dailyRecordIds.indexOf(b.daily_record_id));
   for (const u of uploads) {
     await prisma.upload.update({ where: { id: u.id }, data: { status: "pending", error_message: null, uploaded_at: new Date() } });
-    waitUntil(processUpload(u.id, { skipForward: true }).catch((e) => console.error("[mergeGroup] dealer report re-read failed", e)));
   }
+  waitUntil(
+    (async () => {
+      for (const u of uploads) {
+        await processUpload(u.id, { skipForward: true }).catch((e) => console.error("[mergeGroup] dealer report re-read failed", e));
+      }
+    })()
+  );
+}
+
+/** Bugün (mağazaların saatiyle) — YYYY-MM-DD. */
+function todayIstanbul(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
 }
 
 function eachDateInclusive(startIso: string, endIso: string): Date[] {
@@ -197,6 +217,142 @@ export const mergeGroupRouter = router({
       if (last) await rereadDealerReports(ctx.prisma, [last.id]);
 
       return group;
+    }),
+
+  /**
+   * AÇIK BİRLEŞMEYE GÜN EKLE (sahibi, 21.12.2026 — Derimod Mağusa: 18–19.12
+   * birleşmesi 20 ve 21'e uzadı; tek yol birleşmeyi iptal edip baştan kurmaktı).
+   * Yüklenmiş hiçbir belgeye dokunmaz: gün gruba bağlanır, sıra numaraları ve
+   * grubun aralığı yenilenir. Eklenen günün kendi belgeleri varsa onlar da kalır.
+   *
+   * Özet birleşmenin SON gününde durur. Sona gün eklenirse eski son gündeki
+   * özet yeni günü kapsamaz: mağaza ekranda onaylar (replace_summary), özet
+   * kaldırılır, yenisi yeni son güne yüklenir.
+   */
+  addDay: withAuditProtected("DayMergeGroup")
+    .input(mergeGroupAddDaySchema)
+    .mutation(async ({ ctx, input }) => {
+      const group = await ctx.prisma.dayMergeGroup.findUnique({
+        where: { id: input.id },
+        include: {
+          store: { select: { name: true } },
+          daily_records: {
+            orderBy: { date: "asc" },
+            select: {
+              id: true,
+              date: true,
+              status: true,
+              store_summary: { select: { upload: { select: { id: true, file_url: true } } } },
+              verification: { select: { id: true } },
+            },
+          },
+        },
+      });
+      if (!group) throw new TRPCError({ code: "NOT_FOUND" });
+      await assertCanAccessStore(ctx.user, group.store_id);
+
+      const iso = (d: Date) => d.toISOString().slice(0, 10);
+      const tr = (s: string) => s.split("-").reverse().join(".");
+      if (group.daily_records.some((d) => d.status === "locked")) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Bu birleşmenin kilitli günü var — gün eklenemez." });
+      }
+      const plan = planMergeExtension(
+        group.daily_records.map((d) => iso(d.date)),
+        input.date,
+        maxMergeDays(group.store.name),
+        todayIstanbul()
+      );
+      if (!plan.ok) throw new TRPCError({ code: "BAD_REQUEST", message: plan.message });
+
+      const day = new Date(`${input.date}T00:00:00.000Z`);
+      const target = await ctx.prisma.dailyRecord.findUnique({
+        where: { store_id_date: { store_id: group.store_id, date: day } },
+        select: {
+          status: true,
+          merge_group_id: true,
+          cumulative_prev_id: true,
+          store_summary: { select: { id: true } },
+          _count: { select: { cumulative_next: true } },
+        },
+      });
+      if (target?.status === "locked") {
+        throw new TRPCError({ code: "FORBIDDEN", message: `${tr(input.date)} kilitli — birleşmeye eklenemez.` });
+      }
+      if (target?.merge_group_id) {
+        throw new TRPCError({ code: "CONFLICT", message: `${tr(input.date)} zaten başka bir birleşmeye ait.` });
+      }
+      if (target && (target.cumulative_prev_id || target._count.cumulative_next > 0)) {
+        throw new TRPCError({ code: "CONFLICT", message: `${tr(input.date)} bir kasa birleşmesine (kümülatif özet) bağlı — eklenemez.` });
+      }
+      // Araya ya da başa eklenen günün kendi özeti: grubun özeti sayılırdı (create ile aynı kural).
+      if (target?.store_summary && input.date !== plan.end) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: `${tr(input.date)} gününde zaten bir mağaza özeti var; birleşmede özet yalnız son güne (${tr(plan.end)}) yüklenir.`,
+        });
+      }
+      // Sona gün eklendi: eski son gündeki özet artık eksik. Ekran bu yanıtı
+      // (PRECONDITION_FAILED) onay sorusuna çevirir ve replace_summary ile yeniden çağırır.
+      const stale = plan.lastChanged ? group.daily_records.filter((d) => d.store_summary) : [];
+      if (stale.length > 0 && !input.replace_summary) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: `${tr(iso(stale[0]!.date))} gününe yüklenen mağaza özeti ${tr(input.date)} gününü kapsamıyor. Gün eklenince o özet kaldırılır; yeni özeti ${tr(plan.end)} gününe yüklersiniz. Diğer belgeler yerinde kalır.`,
+        });
+      }
+
+      await ctx.prisma.$transaction(async (tx) => {
+        for (const d of stale) {
+          await tx.upload.delete({ where: { id: d.store_summary!.upload.id } });
+        }
+        await tx.dayMergeGroup.update({
+          where: { id: group.id },
+          data: { start_date: new Date(`${plan.start}T00:00:00.000Z`), end_date: new Date(`${plan.end}T00:00:00.000Z`) },
+        });
+        for (let i = 0; i < plan.dates.length; i++) {
+          const d = new Date(`${plan.dates[i]}T00:00:00.000Z`);
+          await tx.dailyRecord.upsert({
+            where: { store_id_date: { store_id: group.store_id, date: d } },
+            update: { merge_group_id: group.id, merge_index: i + 1 },
+            create: { store_id: group.store_id, date: d, status: "draft", merge_group_id: group.id, merge_index: i + 1 },
+          });
+        }
+      });
+      // Dosya en son: satır silinemezse dosya yerinde kalmalı (upload.delete ile aynı sıra).
+      for (const d of stale) {
+        await deleteFromStorage(d.store_summary!.upload.file_url).catch((e) =>
+          console.error("[mergeGroup.addDay] storage cleanup failed", e)
+        );
+      }
+
+      const updated = await ctx.prisma.dayMergeGroup.findUniqueOrThrow({
+        where: { id: group.id },
+        include: {
+          daily_records: {
+            orderBy: { date: "asc" },
+            select: { id: true, date: true, merge_index: true, status: true, store_summary: { select: { id: true } } },
+          },
+        },
+      });
+
+      // Kayıtlı doğrulama grubun eski hâlini anlatıyor — yeni günlerle yeniden hesapla.
+      for (const d of group.daily_records.filter((r) => r.verification)) {
+        try {
+          await persistVerification(ctx.prisma, d.id, await computeDay(ctx.prisma, d.id));
+        } catch (e) {
+          console.error("[mergeGroup.addDay] verification refresh failed", e);
+        }
+      }
+
+      // Mavi bayi dosyası: eski son gün artık yalnız kendi günü, yeni son gün grubun toplamı.
+      const oldLastId = group.daily_records[group.daily_records.length - 1]?.id;
+      const newLastId = updated.daily_records[updated.daily_records.length - 1]?.id;
+      await rereadDealerReports(
+        ctx.prisma,
+        [oldLastId, newLastId].filter((v, i, a): v is string => !!v && a.indexOf(v) === i)
+      );
+
+      return { ...updated, added_date: input.date, summary_removed: stale.length > 0 };
     }),
 
   /** Bir mağaza+tarih bir birleşme grubuna ait mi? Grup + tüm günleri döner. */
