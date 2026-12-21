@@ -40,6 +40,25 @@ const OUTLET_PRICES = new Set([1499.99, 1999.99, 2499.99, 2999.99]);
  * YUKLE31 önizlemesi 09.12.2026: 270 ürünün hepsi 3.999,99 ve altı.
  */
 const OLD_SEASON_MAX_LABEL = 3999.99;
+/**
+ * Bakım ürünleri personel indirimi ALMAZ (Alp, 15.12.2026). Nebim'de PERSONEL ürün listesinden
+ * YUKLE33 ile 15.12.2026 12:28'de çıkarıldı (22 ürün); o günden önceki fişlerde kapsamdaydı.
+ */
+const CARE_EXCLUDED_FROM = "2026-12-15";
+/**
+ * Bakım ürünü mü — YUKLE33 ile aynı tanım: Flexicare (F-…), 000A2BM… (sprey, sünger, fırça,
+ * deodorant, Easy Clean) ve ayakkabı / çanta koku topu. Blink (B-…) ayrıca zaten hariç.
+ * Aksesuar (çorap, cüzdan, kemer, kartlık) bakım ürünü DEĞİLDİR, indirim alır.
+ */
+export function isCareProduct(itemCode: string | null | undefined): boolean {
+  const c = (itemCode ?? "").toUpperCase();
+  return c.startsWith("F-") || c.startsWith("000A2BM") || c === "8681558498482";
+}
+/**
+ * Kodu standart dışı (sezonu koddan okunamayan) eski montlar — Nebim listesinden YUKLE33 33.2 ile
+ * çıkarıldı (Alp, 15.12.2026: "FELIX ve SUE çıkar"; etiket 1.799,00 / 1.099,00).
+ */
+const LEGACY_OLD_JACKETS: ReadonlySet<string> = new Set(["7223 S700", "5467 1M00"]);
 /** Eski sezon ürün başka fişlerde kampanyalı satılmış mı — bakılan pencere (gün, iki yöne). */
 const CAMPAIGN_WINDOW_DAYS = 60;
 
@@ -159,18 +178,20 @@ export type ScopeContext = {
 
 /**
  * Personel indirimi ALMAYAN satır mı — neden; null = %44 kapsamında. Nebim PERSONEL
- * kampanyasının ürün listesiyle (YUKLE31) aynı tanım: outlet kampanyaları (bot outlet,
+ * kampanyasının ürün listesiyle (YUKLE31 + YUKLE33) aynı tanım: outlet kampanyaları (bot outlet,
  * tasfiye, %60), sayımla kanıtlı outlet, eski sezon ceket, eski sezon kampanyasız,
- * Blink (B-) ve alışveriş borç senedi (DV) hariç. Aksesuar, Flexicare, bakım dahil.
+ * Blink (B-), alışveriş borç senedi (DV) ve 15.12.2026'dan itibaren bakım ürünleri hariç.
+ * Aksesuar dahil.
  */
 export function staffExcludedReason(l: ScopeInput, dateIso: string, ctx: ScopeContext): string | null {
   const code = (l.item_code ?? "").toUpperCase();
   if (code.startsWith("B-")) return "Blink";
   if (code === "DV") return "Borç senedi";
+  if (dateIso >= CARE_EXCLUDED_FROM && isCareProduct(code)) return "Bakım ürünü";
   const parts = customerCampaigns(l.campaign);
   if (isOutletCampaign(parts)) return "Outlet kampanyası";
   if (l.barcode && ctx.outletBarcodes.has(l.barcode) && OUTLET_PRICES.has(Math.abs(l.price))) return "Outlet (sayım)";
-  if (isOutletJacket(l.item_code, l.price)) return "Eski sezon ceket";
+  if (isOutletJacket(l.item_code, l.price) || LEGACY_OLD_JACKETS.has(code)) return "Eski sezon ceket";
   const season = seasonOf(code);
   if (
     season != null &&

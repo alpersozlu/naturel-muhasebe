@@ -60,6 +60,8 @@ describe("personel alışveriş — %44 kapsamı", () => {
     expect(staffExcludedReason(line("24WFD140918", 1999.99, "22/23 BOT OUTLET - 2499,99 / 2. VE SONRAKI BOTA 500 TL"), "2026-11-06", ctx())).toBe("Outlet kampanyası");
     expect(staffExcludedReason(line("23WFE400016", 1999.99, null, "868"), "2026-04-16", ctx(false, ["868"]))).toBe("Outlet (sayım)");
     expect(staffExcludedReason(line("19WGM58207B", 9999.99), "2026-11-27", ctx())).toBe("Eski sezon ceket");
+    expect(staffExcludedReason(line("7223 S700", 1799, null), "2026-12-16", ctx())).toBe("Eski sezon ceket");
+    expect(staffExcludedReason(line("5467 1M00", 1099, null), "2026-12-16", ctx())).toBe("Eski sezon ceket");
   });
   it("eski sezon kampanyasız: yalnız düşük etiketli ve başka fişte de kampanyasızsa", () => {
     expect(staffExcludedReason(line("24WFD181318", 3999.99, null), "2026-04-01", ctx(false))).toBe("Eski sezon kampanyasız");
@@ -71,6 +73,20 @@ describe("personel alışveriş — %44 kapsamı", () => {
     expect(staffExcludedReason(line("000A2C35116F", 199.99), "2026-01-28", ctx())).toBeNull();
     expect(staffExcludedReason(line("AF450005DS", 8149.99), "2026-12-06", ctx())).toBeNull();
     expect(staffExcludedReason(line("25WFD160718", 8839.99, "2. CIFTE EK %20"), "2026-12-06", ctx())).toBeNull();
+  });
+
+  it("bakım ürünü 15.12.2026'dan itibaren indirim almaz; aksesuar almaya devam eder", () => {
+    expect(staffExcludedReason(line("000A2BM08910", 149.99), "2026-12-15", ctx())).toBe("Bakım ürünü");
+    expect(staffExcludedReason(line("000A2BM06050", 100), "2026-12-20", ctx())).toBe("Bakım ürünü");
+    expect(staffExcludedReason(line("F-6050", 349.99), "2027-01-04", ctx())).toBe("Bakım ürünü");
+    expect(staffExcludedReason(line("8681558498482", 269.99), "2026-12-15", ctx())).toBe("Bakım ürünü");
+    // karardan önceki fişte kapsamdaydı
+    expect(staffExcludedReason(line("000A2BM08910", 149.99), "2026-12-14", ctx())).toBeNull();
+    // aksesuar bakım ürünü değildir
+    expect(staffExcludedReason(line("000A2C35116F", 199.99), "2026-12-20", ctx())).toBeNull();
+    expect(staffExcludedReason(line("000A2D310718", 1899.99), "2026-12-20", ctx())).toBeNull();
+    // Blink zaten hariç, nedeni değişmez
+    expect(staffExcludedReason(line("B-8910", 199.99), "2026-12-20", ctx())).toBe("Blink");
   });
 });
 
