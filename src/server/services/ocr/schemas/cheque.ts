@@ -28,6 +28,10 @@ export const chequeOcrSchema = z.object({
     .nullable()
     .optional()
     .default(null),
+  /** Tarih satırı yazıldığı gibi ("21/01/2027") — cheque_date'in sağlaması */
+  cheque_date_raw: z.string().nullable().optional().default(null),
+  /** Alttaki MICR şeridinin rakamları; ilk grup çek numarasıdır */
+  micr_line: z.string().nullable().optional().default(null),
   currency: z.enum(["TRY", "USD", "EUR", "GBP"]).default("TRY"),
 });
 

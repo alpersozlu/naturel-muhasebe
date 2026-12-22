@@ -22,7 +22,7 @@ import { recheckPending } from "@/server/services/gift-voucher/check";
 import { isSapOriginal, xlsxOrigin } from "@/server/services/xlsx-origin";
 import { reconcileExtraRowsWithSap, reconcileLoyaltyWireWithSap } from "./extra-rows";
 import { parseCheque } from "./parsers/cheque";
-import { reconcileReceiptAmount } from "./amount-words";
+import { assessChequeAmount, assessChequeCurrency, assessChequeDate, assessChequeNo } from "./cheque-check";
 import { reconcileExpenseAmount } from "./expense-amount";
 import { expenseFxRate } from "./expense-fx";
 import { fxToTry } from "@/lib/fx-cash";
@@ -1121,7 +1121,7 @@ async function runBankReceipt(upload: Upload, buffer: Buffer, cachedRaw?: unknow
  * eşleşmesi aranmaz — çekin alındığı gün esastır.
  */
 async function runCheque(upload: Upload, buffer: Buffer, cachedRaw?: unknown): Promise<void> {
-  const { raw, parsed } = await parseCheque({ buffer, mimeType: upload.mime_type, cachedRaw });
+  const { raw, parsed, second } = await parseCheque({ buffer, mimeType: upload.mime_type, cachedRaw });
   await stashRaw(upload.id, raw);
   if (!parsed.is_cheque) {
     throw new Error(
@@ -1129,42 +1129,61 @@ async function runCheque(upload: Upload, buffer: Buffer, cachedRaw?: unknown): P
         "Bu bir banka çeki gibi görünmüyor. Çek yaprağının tamamı (tutar kutusu, yazıyla tutar ve imza) kadrajda olacak şekilde çekip yükleyin."
     );
   }
-  const rec = reconcileReceiptAmount({
-    amount: parsed.amount,
-    amount_raw: parsed.amount_raw,
-    amount_in_words: parsed.amount_in_words,
+  const dr = await prisma.dailyRecord.findUnique({
+    where: { id: upload.daily_record_id },
+    select: { store_id: true, date: true },
   });
-  // Yönetici tutarı elle verdiyse o kazanır (İban dekontundaki kural).
-  const meta = upload.user_meta_json as { receipt_amount?: number } | null;
-  const amount = typeof meta?.receipt_amount === "number" && meta.receipt_amount > 0 ? meta.receipt_amount : rec.amount;
+  const received = (dr?.date ?? upload.uploaded_at).toISOString().slice(0, 10);
+  // İki okuma birbirini tutuyorsa alan kesinleşir; tutmuyorsa sistem seçmez
+  // (cheque-check.ts — sahibi 22.12.2026: 18.140,00'lık çek 18.467,00 okundu).
+  const reads = second ? [parsed, second] : [parsed];
+  const amt = assessChequeAmount(reads);
+  const dat = assessChequeDate(reads, received);
+  const num = assessChequeNo(reads);
+  const currency = assessChequeCurrency(reads);
+
+  // Mağazanın / yöneticinin onayladığı değerler okumanın üstündedir ve belge
+  // yeniden okunsa da kalır (upload.fixCheque).
+  const meta = upload.user_meta_json as
+    | { receipt_amount?: number; cheque_date?: string | null; cheque_no?: string | null }
+    | null;
+  const fixedAmount = typeof meta?.receipt_amount === "number" && meta.receipt_amount > 0 ? meta.receipt_amount : null;
+  const amount = fixedAmount ?? amt.amount;
   if (amount == null || amount <= 0) {
     throw new Error(
-      "Çekin tutarı okunamadı. Tutar kutusu ve yazıyla yazılan tutar net görünecek şekilde tekrar çekin."
+      "Çekin tutarı okunamadı. Çeki düz tutup tutar kutusu ve yazıyla yazılan tutar net görünecek şekilde tekrar çekin."
     );
   }
+  const needsReview = fixedAmount == null && !amt.confirmed;
+  const chequeDate = meta && "cheque_date" in meta ? (meta.cheque_date ?? null) : dat.date;
+  const chequeNo = meta?.cheque_no ? meta.cheque_no : num.cheque_no;
+  const notes = [
+    needsReview ? amt.note : null,
+    meta && "cheque_date" in meta ? null : dat.note,
+    meta?.cheque_no ? null : num.note,
+  ].filter((n): n is string => !!n);
   if (raw && typeof raw === "object") {
-    (raw as Record<string, unknown>).amount_reconciliation = rec;
+    (raw as Record<string, unknown>).cheque_check = { amount: amt, date: dat, cheque_no: num, currency };
   }
   const fields = {
     bank_name: parsed.bank_name,
     branch: parsed.branch ?? null,
-    cheque_no: parsed.cheque_no ?? null,
+    cheque_no: chequeNo,
     drawer_name: parsed.drawer_name ?? null,
     payee_name: parsed.payee_name ?? null,
-    cheque_date: parsed.cheque_date ? new Date(`${parsed.cheque_date}T00:00:00.000Z`) : null,
+    cheque_date: chequeDate ? new Date(`${chequeDate}T00:00:00.000Z`) : null,
     amount,
-    currency: parsed.currency,
+    currency,
     amount_try: amount, // FX Phase 5
     is_manual: false,
-    note: rec.note,
+    note: notes.length ? notes.join(" ") : null,
   };
   // Aynı çek iki kez: çek numarası + banka eşleşmesi (numara yoksa tutar + tarih).
   if (!duplicateCheckSkipped(upload)) {
-    const scope = await dupScope(upload);
-    const no = (parsed.cheque_no ?? "").replace(/\D/g, "");
+    const no = (chequeNo ?? "").replace(/\D/g, "");
     const candidates = await prisma.cheque.findMany({
       where: {
-        daily_record: { store_id: scope.store_id },
+        daily_record: { store_id: dr?.store_id ?? "" },
         NOT: { upload_id: upload.id },
         ...(no ? {} : { amount_try: amount, cheque_date: fields.cheque_date }),
       },
@@ -1186,7 +1205,18 @@ async function runCheque(upload: Upload, buffer: Buffer, cachedRaw?: unknown): P
     update: fields,
     create: { upload_id: upload.id, daily_record_id: upload.daily_record_id, ...fields },
   });
-  await markParsed(upload.id, raw, parsed);
+  await markParsed(upload.id, raw, {
+    ...parsed,
+    amount,
+    currency,
+    cheque_no: chequeNo,
+    cheque_date: chequeDate,
+    amount_note: needsReview ? amt.note : null,
+    amount_needs_review: needsReview,
+    amount_candidates: needsReview ? amt.candidates : null,
+    date_note: meta && "cheque_date" in meta ? null : dat.note,
+    cheque_no_note: meta?.cheque_no ? null : num.note,
+  });
 }
 
 async function runExpense(upload: Upload, buffer: Buffer, cachedRaw?: unknown): Promise<void> {

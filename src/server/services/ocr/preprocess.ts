@@ -1,7 +1,7 @@
 import "server-only";
 import sharp from "sharp";
 import convertHeic from "heic-convert";
-import { detectOrientation, type QuarterTurn } from "./orientation";
+import { detectChequeOrientation, detectOrientation, type QuarterTurn } from "./orientation";
 
 /**
  * Prepare a captured slip/document photo for vision OCR.
@@ -55,6 +55,88 @@ export async function preprocessImage(
     .jpeg({ quality: 82, mozjpeg: true })
     .toBuffer();
   return { buffer: out, mediaType: "image/jpeg" };
+}
+
+/**
+ * A bank cheque, stood upright and enlarged, in two renderings.
+ *
+ * Why its own path: a cheque is a small landscape slip that people
+ * photograph with the phone held upright — eight of the nine cheque photos
+ * in the system on 22.12.2026 lay sideways in a portrait frame. Sent as
+ * they were (preprocessImage does not turn anything), the model read the
+ * handwriting on its side: 18.140 came back as 18.467 and 18.402, the dates
+ * 21.01.2027 and 21.02.2027 as 21.10.2032 and 21.11.2023, the written-out
+ * amount was not read at all, and only two of the nine cheques were right
+ * in every field. Turned upright, the same photos read correctly.
+ *
+ * Steps: EXIF-upright → crop to the paper when the crop keeps the text →
+ * ask which quarter turn stands the cheque up → enlarge to Claude's edge.
+ * Two renderings come back because the caller reads the cheque twice and
+ * compares: `whole` is the cheque in one piece, `halves` are its left and
+ * right parts enlarged separately (the written-out amount and cheque number
+ * on the left; the date, the amount box and the signature on the right), so
+ * every handwritten glyph is drawn about 1.7× larger in the second read.
+ * Both stay in colour: the grey + local-contrast rendering the other
+ * documents use was measured on the same nine cheques and was worse — it
+ * turned 14.825 into 14.625 and three years into 2016 / 2022 / 2024 — the
+ * blue ink stops standing apart from the printed pattern.
+ */
+export async function preprocessCheque(
+  input: Buffer,
+  inputMime?: string
+): Promise<{
+  whole: Buffer;
+  halves: [Buffer, Buffer];
+  mediaType: "image/jpeg";
+  crop: ReceiptCrop | null;
+  rotation: QuarterTurn;
+}> {
+  let working: Buffer = input;
+  if (inputMime === "image/heic" || inputMime === "image/heif") {
+    const converted = await convertHeic({
+      buffer: input as unknown as ArrayBufferLike,
+      format: "JPEG",
+      quality: 0.95,
+    });
+    working = Buffer.from(converted);
+  }
+  const upright = await sharp(working).rotate().jpeg({ quality: 92 }).toBuffer();
+  const meta = await sharp(upright).metadata();
+  const W = meta.width ?? 0;
+  const H = meta.height ?? 0;
+
+  let crop: ReceiptCrop | null = W && H ? await detectPaper(upright, W, H) : null;
+  if (crop) {
+    crop = await growCropToText(upright, W, H, crop);
+    // Same guard as the slips: a crop that loses the text is the counter.
+    const share = await cropTextShare(upright, W, H, crop);
+    if (share.cols < 0.9 || share.rows < 0.9) crop = null;
+  }
+  let region = crop ? await sharp(upright).extract(crop).jpeg({ quality: 92 }).toBuffer() : upright;
+
+  const thumb = await sharp(region)
+    .resize({ width: 1000, height: 1000, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 80 })
+    .toBuffer();
+  const rotation = await detectChequeOrientation(thumb);
+  if (rotation !== 0) region = await sharp(region).rotate(rotation).jpeg({ quality: 92 }).toBuffer();
+
+  // Enlarged up to the edge Claude keeps: the stored photos are small
+  // (900–1200 px wide) and the handwriting is a few pixels high.
+  const fit = { width: CLAUDE_MAX_EDGE, height: CLAUDE_MAX_EDGE, fit: "inside" as const };
+  const whole = await sharp(region).resize(fit).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+  const rm = await sharp(region).metadata();
+  const rw = rm.width ?? 0;
+  const rh = rm.height ?? 0;
+  const part = Math.max(1, Math.round(rw * 0.6));
+  const half = (left: number) =>
+    sharp(region)
+      .extract({ left, top: 0, width: part, height: rh })
+      .resize(fit)
+      .jpeg({ quality: 88, mozjpeg: true })
+      .toBuffer();
+  const halves: [Buffer, Buffer] = [await half(0), await half(Math.max(0, rw - part))];
+  return { whole, halves, mediaType: "image/jpeg", crop, rotation };
 }
 
 /**

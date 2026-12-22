@@ -81,16 +81,20 @@ export async function parsePosSlip(opts: {
   content.push({ type: "text", text: POS_SLIP_USER_PROMPT });
 
   const client = getAnthropic();
+  const startedAt = Date.now();
   // Structured output: the decoder cannot narrate ("ADIM 1 …") before the
   // JSON; its only scratchpad is `check_notes`, first in the schema.
-  const liveCall = () =>
-    client.messages.parse({
-    model: OCR_MODEL,
-    max_tokens: 2048,
-    system: POS_SLIP_SYSTEM_PROMPT,
-    messages: [{ role: "user", content }],
-    output_config: { format: zodOutputFormat(posSlipOutputSchema) },
-  });
+  const liveCall = (timeout?: number) =>
+    client.messages.parse(
+      {
+        model: OCR_MODEL,
+        max_tokens: 2048,
+        system: POS_SLIP_SYSTEM_PROMPT,
+        messages: [{ role: "user", content }],
+        output_config: { format: zodOutputFormat(posSlipOutputSchema) },
+      },
+      timeout ? { timeout } : undefined
+    );
   type Resp = Awaited<ReturnType<typeof liveCall>>;
   const response: Resp =
     opts.cachedRaw != null ? ({ content: [], parsed_output: structuredClone(opts.cachedRaw) } as unknown as Resp) : await liveCall();
@@ -147,16 +151,18 @@ export async function parsePosSlip(opts: {
     let r = reconcileSectionTotal(sec);
     if (r === TIE && tiles.length > 0) {
       r = await settleTieByZoom(client, tiles, sec);
+      r = await settleByFreshRead(r, sec, out.sections.indexOf(sec), liveCall, startedAt, unverified);
     } else if (r == null && tiles.length > 0 && totalContradicted(sec)) {
       // Derimod Lefkoşa 27.11.2026: NET SATIŞ 203.900 read as 209.900 while
       // the breakdown rows added up to something else entirely — nothing
       // agreed, and the single read was accepted in silence. A total no
       // second source backs gets the enlarged second look too.
       r = await settleTieByZoom(client, tiles, sec);
+      r = await settleByFreshRead(r, sec, out.sections.indexOf(sec), liveCall, startedAt, unverified);
       // Settled = the enlarged look backed a value with two reads; anything
       // else leaves the total on a single read the lines contradict.
-      const settled = typeof r === "string" && /aynı|doğruladı/.test(r);
-      if (!settled) {
+      const settled = typeof r === "string" && /aynı|doğruladı|tuttu/.test(r);
+      if (!settled && !(typeof r === "string" && r.includes(SELF_CONTRADICTED))) {
         const bd = breakdownSalesSum(sec);
         unverified.push(`${sec.bank_name || "Banka"}: toplam ${sec.net_amount}, döküm satırları ${Math.round(bd * 100) / 100}`);
       }
@@ -334,31 +340,12 @@ async function settleTieByZoom(
     );
     const look = response.parsed_output;
     if (!look) return null;
-    const newBd = look.breakdown_amounts.reduce((a, b) => a + b, 0);
-    const newPrinted = look.printed_totals.filter((c) => c > 0);
-    const supports = (v: number) =>
-      (newPrinted.some((c) => near(c, v)) ? 1 : 0) + (near(newBd, v) ? 1 : 0);
-    const forPrinted = supports(printed);
-    const forBd = supports(bdSum);
-    let winner: number;
-    let why: string;
-    // The enlarged look agrees WITH ITSELF (its printed total = the sum of
-    // its own breakdown rows): two independent reads at 2×, whatever the
-    // first pass said.
-    const selfConsistent = newBd > 0 ? newPrinted.find((c) => near(c, newBd)) : undefined;
-    if (selfConsistent != null) {
-      winner = selfConsistent;
-      why = `ikinci bakışta basılı toplam ile kırılım toplamı aynı (${selfConsistent})`;
-    } else if (forBd > forPrinted) {
-      winner = bdSum;
-      why = `ikinci bakış kırılımı doğruladı (basılı ${newPrinted.join("/")}, kırılım ${newBd})`;
-    } else if (forPrinted > forBd) {
-      winner = printed;
-      why = `ikinci bakış basılı toplamı doğruladı (basılı ${newPrinted.join("/")}, kırılım ${newBd})`;
-    } else {
-      winner = printed;
-      why = `ikinci bakış karar veremedi, basılı toplam bırakıldı (basılı ${newPrinted.join("/")}, kırılım ${newBd})`;
-    }
+    const { winner, why } = decideSecondLook({
+      printed,
+      bdSum,
+      newPrinted: look.printed_totals,
+      newBd: look.breakdown_amounts.reduce((a, b) => a + b, 0),
+    });
     const before = sec.net_amount;
     if (before != null && near(before, winner)) return `net ${before} korundu — ${why}`;
     sec.net_amount = Math.round(winner * 100) / 100;
@@ -369,6 +356,101 @@ async function settleTieByZoom(
   } catch (e) {
     console.warn("[OCR] POS second look failed", e);
     return null;
+  }
+}
+
+/** Marks a second look whose own total and own rows are one digit apart. */
+export const SELF_CONTRADICTED = "kendi içinde çelişti";
+
+/**
+ * What the enlarged second look decides. Pure, so the table is testable.
+ *
+ * Mavi Lefkoşa 21.12.2026 (İş Bankası, NET SATIŞ 69.545,00): the first read
+ * gave total 69.645 and rows adding up to 74.545 (SATIŞ 33.455 read as
+ * 38.455). The enlarged look read the rows right — 69.545 — and the total
+ * as 69.645 AGAIN, and the old rule called that "the printed total
+ * confirmed": the same glyph read the same wrong way twice, while the
+ * look's own rows said otherwise by exactly one digit. Measured afterwards
+ * on that slip: at 2× the total came back 69.645 in 12 of 12 reads (with
+ * and without the earlier figures in the question), the rows 69.545 in 12
+ * of 12. Re-reading one line is not a second source; the slip's arithmetic
+ * is. So when the enlarged look's rows and its total differ by one digit,
+ * neither side is declared confirmed — the caller takes a fresh full read
+ * and accepts it only if its total equals its own rows (settleByFreshRead).
+ */
+export function decideSecondLook(i: {
+  printed: number;
+  bdSum: number;
+  newPrinted: number[];
+  newBd: number;
+}): { winner: number; why: string } {
+  const newPrinted = i.newPrinted.filter((c) => c > 0);
+  const { printed, bdSum, newBd } = i;
+  const supports = (v: number) => (newPrinted.some((c) => near(c, v)) ? 1 : 0) + (near(newBd, v) ? 1 : 0);
+  const forPrinted = supports(printed);
+  const forBd = supports(bdSum);
+  const tail = `(basılı ${newPrinted.join("/")}, kırılım ${newBd})`;
+  // The enlarged look agrees WITH ITSELF (its printed total = the sum of
+  // its own breakdown rows): two independent reads at 2×, whatever the
+  // first pass said.
+  const selfConsistent = newBd > 0 ? newPrinted.find((c) => near(c, newBd)) : undefined;
+  if (selfConsistent != null) {
+    return { winner: selfConsistent, why: `ikinci bakışta basılı toplam ile kırılım toplamı aynı (${selfConsistent})` };
+  }
+  if (forBd > forPrinted) return { winner: bdSum, why: `ikinci bakış kırılımı doğruladı ${tail}` };
+  if (newBd > 0 && newPrinted.some((c) => oneDigitApart(c, newBd))) {
+    return { winner: printed, why: `ikinci bakış ${SELF_CONTRADICTED}: toplam ile satırlar tek hane farklı ${tail}` };
+  }
+  if (forPrinted > forBd) return { winner: printed, why: `ikinci bakış basılı toplamı doğruladı ${tail}` };
+  return { winner: printed, why: `ikinci bakış karar veremedi, basılı toplam bırakıldı ${tail}` };
+}
+
+/**
+ * Third step, only after a second look that contradicted itself: read the
+ * whole slip once more and take that read's total IF it equals the sum of
+ * its own rows — a read whose arithmetic closes is self-verifying (on the
+ * 21.12.2026 slip a fresh read closed at 69.545 in 4 of 4). Anything else
+ * leaves the total as it is and names it to the store as unverified.
+ *
+ * Bounded by the function's 60 s: attempted only while under 28 s, with a
+ * 22 s cap on the call; skipped or timed out is "unverified", never a
+ * killed function and an upload stuck in "processing".
+ */
+export async function settleByFreshRead(
+  note: string | null,
+  sec: SecEvidence & { bank_name?: string; sales_amount: number | null },
+  index: number,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  liveCall: (timeout?: number) => Promise<any>,
+  startedAt: number,
+  unverified: string[]
+): Promise<string | null> {
+  if (typeof note !== "string" || !note.includes(SELF_CONTRADICTED)) return note;
+  const flag = () => {
+    unverified.push(
+      `${sec.bank_name || "Banka"}: toplam ${sec.net_amount}, satırların toplamı ${Math.round(breakdownSalesSum(sec) * 100) / 100} — fişle karşılaştırın`
+    );
+    return note;
+  };
+  if (Date.now() - startedAt > 28_000) return flag();
+  try {
+    const again = (await liveCall(22_000))?.parsed_output;
+    const secs: Array<SecEvidence & { bank_name?: string }> = again?.sections ?? [];
+    const twin =
+      secs.find((x) => sec.bank_name && x.bank_name && x.bank_name.trim() === sec.bank_name.trim()) ?? secs[index];
+    if (!twin) return flag();
+    const rows = breakdownSalesSum(twin);
+    const closed = rows > 0 ? (twin.total_candidates ?? []).find((c) => c > 0 && near(c, rows)) : undefined;
+    if (closed == null) return flag();
+    const before = sec.net_amount;
+    sec.net_amount = Math.round(closed * 100) / 100;
+    if (sec.sales_amount == null || (before != null && near(sec.sales_amount, before))) sec.sales_amount = sec.net_amount;
+    sec.breakdown = twin.breakdown;
+    sec.total_candidates = twin.total_candidates;
+    return `net ${before} → ${sec.net_amount} — yeniden okumada basılı toplam ile satırların toplamı tuttu (${closed}); ${note}`;
+  } catch (e) {
+    console.warn("[OCR] POS fresh read failed", e);
+    return flag();
   }
 }
 

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { TRPCError } from "@trpc/server";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { router, protectedProcedure, adminProcedure } from "../trpc";
 import {
@@ -10,6 +11,7 @@ import {
   manualStoreSummarySchema,
   uploadCreateSchema,
   uploadIdSchema,
+  uploadFixChequeSchema,
   uploadFixExpenseAmountSchema,
   uploadFixReceiptAmountSchema,
   uploadSetReceiptTrySchema,
@@ -1060,6 +1062,96 @@ ${lines}
         })
       );
       return { id: upload.id, amount: input.amount };
+    }),
+
+  /**
+   * Banka çeki: tutar onayı ve düzeltme (sahibi, 22.12.2026 — Mavi Mağusa'nın
+   * 18.140,00'lık çekleri 18.467,00 / 18.402,00 okunmuş, tarihler 2032 / 2023
+   * çıkmıştı). Çek iki kez okunur; iki okuma tutmuyorsa tutar "onay bekliyor"
+   * kalır ve mağaza çekteki doğru tutara basar. Aynı uçla tarih ve çek
+   * numarası da düzeltilir. Belge yeniden OKUNMAZ; verilen değer yazılır ve
+   * sonraki yeniden okumalarda da korunur (user_meta_json). Kilitli günde
+   * yalnız yönetici.
+   */
+  fixCheque: withAuditProtected("Upload")
+    .input(uploadFixChequeSchema)
+    .mutation(async ({ ctx, input }) => {
+      const upload = await ctx.prisma.upload.findUnique({
+        where: { id: input.id },
+        include: { daily_record: true, cheque: true },
+      });
+      if (!upload) throw new TRPCError({ code: "NOT_FOUND" });
+      await assertCanAccessStore(ctx.user, upload.daily_record.store_id);
+      const ch = upload.cheque;
+      if (upload.type !== "cheque" || !ch || (upload.status !== "parsed" && upload.status !== "confirmed")) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Yalnız okunmuş bir banka çeki için kullanılabilir." });
+      }
+      if (upload.daily_record.status === "locked" && ctx.user.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Gün kilitli — çeki yalnız yönetici değiştirebilir." });
+      }
+      if (input.cheque_no) {
+        const dup = await ctx.prisma.cheque.findFirst({
+          where: {
+            id: { not: ch.id },
+            cheque_no: input.cheque_no,
+            daily_record: { store_id: upload.daily_record.store_id },
+          },
+          select: { id: true },
+        });
+        if (dup) throw new TRPCError({ code: "CONFLICT", message: `Bu çek (No ${input.cheque_no}) zaten kayıtlı.` });
+      }
+      const who = ctx.user.full_name ?? ctx.user.email;
+      const meta = (upload.user_meta_json as Record<string, unknown> | null) ?? {};
+      const parsed = (upload.parsed_data_json as Record<string, unknown> | null) ?? {};
+      const nextParsed: Record<string, unknown> = { ...parsed };
+      const nextMeta: Record<string, unknown> = {
+        ...meta,
+        cheque_fixed_by: ctx.user.id,
+        cheque_fixed_by_name: who,
+        cheque_fixed_at: new Date().toISOString(),
+      };
+      if (input.amount != null) {
+        nextMeta.receipt_amount = input.amount;
+        nextParsed.amount = input.amount;
+        nextParsed.amount_needs_review = false;
+        nextParsed.amount_candidates = null;
+        nextParsed.amount_note = null;
+      }
+      if (input.cheque_date != null) {
+        nextMeta.cheque_date = input.cheque_date;
+        nextParsed.cheque_date = input.cheque_date;
+        nextParsed.date_note = null;
+      }
+      if (input.cheque_no != null) {
+        nextMeta.cheque_no = input.cheque_no;
+        nextParsed.cheque_no = input.cheque_no;
+        nextParsed.cheque_no_note = null;
+      }
+      const note =
+        [nextParsed.amount_note, nextParsed.date_note, nextParsed.cheque_no_note]
+          .filter((n): n is string => typeof n === "string" && n.length > 0)
+          .join(" ") || null;
+      await ctx.prisma.$transaction([
+        ctx.prisma.cheque.update({
+          where: { id: ch.id },
+          data: {
+            ...(input.amount != null ? { amount: input.amount, amount_try: input.amount } : {}),
+            ...(input.cheque_date != null ? { cheque_date: new Date(`${input.cheque_date}T00:00:00.000Z`) } : {}),
+            ...(input.cheque_no != null ? { cheque_no: input.cheque_no } : {}),
+            note,
+          },
+        }),
+        ctx.prisma.upload.update({
+          where: { id: upload.id },
+          data: {
+            user_meta_json: nextMeta as Prisma.InputJsonValue,
+            parsed_data_json: nextParsed as Prisma.InputJsonValue,
+          },
+        }),
+      ]);
+      const result = await computeDay(ctx.prisma, upload.daily_record_id);
+      await persistVerification(ctx.prisma, upload.daily_record_id, result);
+      return { id: upload.id, amount: input.amount ?? Number(ch.amount) };
     }),
 
   fixExpenseAmount: adminProcedure

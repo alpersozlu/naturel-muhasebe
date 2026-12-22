@@ -437,6 +437,14 @@ export function UploadList({ storeId, date }: { storeId: string; date: string })
     },
     onError: (e) => toast.error(e.message),
   });
+  // Banka çeki: iki okuma tutmadıysa mağaza tutarı onaylar; tarih / tutar düzeltilir (22.12.2026).
+  const fixCheque = trpc.upload.fixCheque.useMutation({
+    onSuccess: () => {
+      toast.success("Çek güncellendi");
+      utils.upload.listForStoreDate.invalidate({ store_id: storeId, date });
+    },
+    onError: (e) => toast.error(e.message),
+  });
   const fixReceipt = trpc.upload.fixReceiptAmount.useMutation({
     onSuccess: () => {
       toast.success("Tutar alındı, dekont yeniden okunuyor");
@@ -584,11 +592,20 @@ export function UploadList({ storeId, date }: { storeId: string; date: string })
                     : undefined
                 }
                 onConfirmAmount={
-                  u.type === "expense" && (u.status === "parsed" || u.status === "confirmed")
-                    ? (amount: number) => confirmAmount.mutate({ id: u.id, amount })
+                  u.status !== "parsed" && u.status !== "confirmed"
+                    ? undefined
+                    : u.type === "expense"
+                      ? (amount: number) => confirmAmount.mutate({ id: u.id, amount })
+                      : u.type === "cheque"
+                        ? (amount: number) => fixCheque.mutate({ id: u.id, amount })
+                        : undefined
+                }
+                confirmingAmount={confirmAmount.isPending || fixCheque.isPending}
+                onFixChequeDate={
+                  u.type === "cheque" && (u.status === "parsed" || u.status === "confirmed")
+                    ? (cheque_date: string) => fixCheque.mutate({ id: u.id, cheque_date })
                     : undefined
                 }
-                confirmingAmount={confirmAmount.isPending}
                 onFixReceiptAmount={
                   isAdmin && u.type === "bank_receipt" && u.status !== "pending" && u.status !== "processing"
                     ? () => {
@@ -803,6 +820,7 @@ function UploadRowItem({
   onFixReceiptAmount,
   onConfirmAmount,
   confirmingAmount,
+  onFixChequeDate,
   onForwardIskonto,
   forwardingIskonto,
   onReviewAuthenticity,
@@ -826,6 +844,8 @@ function UploadRowItem({
   onFixReceiptAmount?: () => void;
   onConfirmAmount?: (amount: number) => void;
   confirmingAmount?: boolean;
+  /** Cheques: write the date on the cheque by hand (YYYY-MM-DD). */
+  onFixChequeDate?: (chequeDate: string) => void;
   /** Admin only: hand the dealer report to the discount-control system (again). */
   onForwardIskonto?: () => void;
   forwardingIskonto?: boolean;
@@ -901,7 +921,7 @@ function UploadRowItem({
 
         {/* ORTA: Key fields (dikey ayraçlar) */}
         <div className="hidden lg:flex items-center border-l border-r border-border/60 px-5 flex-1 min-w-0">
-          <ParsedFields upload={upload} expectedDate={expectedDate} onConfirmAmount={onConfirmAmount} confirmingAmount={confirmingAmount} />
+          <ParsedFields upload={upload} expectedDate={expectedDate} onConfirmAmount={onConfirmAmount} confirmingAmount={confirmingAmount} onFixChequeDate={onFixChequeDate} />
         </div>
 
         {/* SAĞ: BIG amount + actions */}
@@ -996,7 +1016,7 @@ function UploadRowItem({
 
       {/* MOBİL: Key fields aşağıda */}
       <div className="lg:hidden mt-3 pt-3 border-t border-border/40">
-        <ParsedFields upload={upload} expectedDate={expectedDate} onConfirmAmount={onConfirmAmount} confirmingAmount={confirmingAmount} />
+        <ParsedFields upload={upload} expectedDate={expectedDate} onConfirmAmount={onConfirmAmount} confirmingAmount={confirmingAmount} onFixChequeDate={onFixChequeDate} />
       </div>
 
       {/* Z onay kapı paneli (sadece Z için) */}
@@ -1186,6 +1206,18 @@ function readCheckNotes(raw: unknown): string | null {
   return typeof notes === "string" && notes.trim() ? notes.trim() : null;
 }
 
+/** "21.01.2027" / "21/1/27" → "2027-01-21"; takvimde olmayan gün ya da anlaşılmayan yazı → null. */
+export function parseTrDate(raw: string): string | null {
+  const m = raw.trim().match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
+  if (!m) return null;
+  const d = Number(m[1]);
+  const mo = Number(m[2]);
+  const y = m[3]!.length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+  const iso = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const t = new Date(`${iso}T00:00:00Z`);
+  return Number.isFinite(t.getTime()) && t.toISOString().slice(0, 10) === iso ? iso : null;
+}
+
 /** Banks the parser dropped because they only appeared in the closing summary. */
 function readSummaryOnlyBanks(raw: unknown): string[] {
   if (!raw || typeof raw !== "object") return [];
@@ -1277,11 +1309,13 @@ function ParsedFields({
   expectedDate,
   onConfirmAmount,
   confirmingAmount,
+  onFixChequeDate,
 }: {
   upload: UploadRow;
   expectedDate?: string;
   onConfirmAmount?: (amount: number) => void;
   confirmingAmount?: boolean;
+  onFixChequeDate?: (chequeDate: string) => void;
 }) {
   if (upload.pos_slips && upload.pos_slips.length > 0) {
     // Her banka kendi satırında: ortak terminal slibinde iki banka görünür,
@@ -1358,14 +1392,75 @@ function ParsedFields({
   }
   if (upload.cheque) {
     const c = upload.cheque;
+    // Çek iki kez okunur; iki okuma tutmadıysa tutar onay bekler, tarih akla
+    // yatkın okunamadıysa boş kalır (22.12.2026).
+    const p = upload.parsed_data_json as {
+      amount_note?: string | null;
+      amount_needs_review?: boolean;
+      amount_candidates?: number[] | null;
+      date_note?: string | null;
+    } | null;
+    const askOther = () => {
+      const raw = window.prompt("Çekteki doğru tutar (₺), ör. 18140 ya da 18.140,00:");
+      if (raw == null) return;
+      const n = Number(raw.trim().replace(/\./g, "").replace(",", "."));
+      if (!Number.isFinite(n) || n <= 0) {
+        toast.error("Tutar anlaşılamadı");
+        return;
+      }
+      onConfirmAmount?.(Math.round(n * 100) / 100);
+    };
+    const askDate = () => {
+      const raw = window.prompt("Çekin üstündeki tarih (GG.AA.YYYY), ör. 21.01.2027:");
+      if (raw == null) return;
+      const iso = parseTrDate(raw);
+      if (!iso) {
+        toast.error("Tarih anlaşılamadı — GG.AA.YYYY yazın");
+        return;
+      }
+      onFixChequeDate?.(iso);
+    };
     return (
-      <div className="grid grid-cols-3 gap-4 w-full">
-        <MiniField label="Banka" value={[c.bank_name, c.branch].filter(Boolean).join(" · ") || "—"} />
-        <MiniField label="Çek No" value={c.cheque_no ?? "—"} />
-        <MiniField
-          label="Çek tarihi"
-          value={c.cheque_date ? new Date(c.cheque_date).toLocaleDateString("tr-TR") : "—"}
-        />
+      <div className="w-full space-y-2">
+        <div className="grid grid-cols-3 gap-4 w-full">
+          <MiniField label="Banka" value={[c.bank_name, c.branch].filter(Boolean).join(" · ") || "—"} />
+          <MiniField label="Çek No" value={c.cheque_no ?? "—"} />
+          <MiniField
+            label="Çek tarihi"
+            value={c.cheque_date ? new Date(c.cheque_date).toLocaleDateString("tr-TR") : "—"}
+          />
+        </div>
+        {p?.amount_needs_review && onConfirmAmount ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 ring-1 ring-amber-200">
+            <span className="text-sm font-medium text-amber-900">Çekteki doğru tutar hangisi?</span>
+            {(p.amount_candidates ?? []).map((v) => (
+              <Button
+                key={v}
+                size="sm"
+                variant="outline"
+                className="h-8 bg-white tabular-nums"
+                disabled={confirmingAmount}
+                onClick={() => onConfirmAmount(v)}
+              >
+                {TRY_FMT.format(v)} ₺
+              </Button>
+            ))}
+            <Button size="sm" variant="ghost" className="h-8" disabled={confirmingAmount} onClick={askOther}>
+              Başka tutar
+            </Button>
+            <span className="w-full text-xs text-amber-800">
+              {p.amount_note ? `${p.amount_note} ` : ""}Tutar onaylanmadan gün kilitlenemez.
+            </span>
+          </div>
+        ) : null}
+        {!c.cheque_date && onFixChequeDate ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 ring-1 ring-amber-200">
+            <span className="text-sm text-amber-900">{p?.date_note ?? "Çek tarihi okunamadı."}</span>
+            <Button size="sm" variant="outline" className="h-8 bg-white" disabled={confirmingAmount} onClick={askDate}>
+              Tarihi gir
+            </Button>
+          </div>
+        ) : null}
       </div>
     );
   }

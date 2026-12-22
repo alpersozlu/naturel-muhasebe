@@ -172,6 +172,21 @@ export const uploadFixExpenseAmountSchema = z.object({
   amount: z.number().finite().positive("Tutar 0'dan büyük olmalı").max(10_000_000),
 });
 
+/**
+ * Banka çeki: mağaza okunan tutarı onaylar ya da çekin tutarını / tarihini /
+ * numarasını düzeltir (22.12.2026). En az bir alan verilmelidir.
+ */
+export const uploadFixChequeSchema = z
+  .object({
+    id: z.string().uuid(),
+    amount: z.number().finite().positive("Tutar 0'dan büyük olmalı").max(100_000_000).optional(),
+    cheque_date: dateOnly.optional(),
+    cheque_no: z.string().trim().regex(/^\d{4,12}$/, "Çek numarası yalnız rakam olmalı").optional(),
+  })
+  .refine((v) => v.amount != null || v.cheque_date != null || v.cheque_no != null, {
+    message: "Düzeltilecek alan yok",
+  });
+
 /** Döviz dekontu: mağazanın kasada saydığı TL karşılığı (29.11.2026) */
 export const uploadSetReceiptTrySchema = z.object({
   id: z.string().uuid(),
