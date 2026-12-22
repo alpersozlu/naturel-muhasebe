@@ -176,8 +176,9 @@ export const dailyRecordRouter = router({
             daily_record: dr.merge_group_id ? { merge_group_id: dr.merge_group_id } : { id: dr.id },
           },
         });
-        // Banka çeki: iki okuma tutmadı, mağaza çekteki tutarı henüz onaylamadı
-        // (sahibi, 22.12.2026 — 18.140,00'lık çek 18.467,00 okunmuştu).
+        // Banka çeki: iki okuma tutmadı, yönetici çekteki tutarı henüz onaylamadı
+        // (sahibi, 22.12.2026 — 18.140,00'lık çek 18.467,00 okunmuştu; tutar
+        // mağazaya sorulmaz).
         const chequeUnconfirmed = await ctx.prisma.upload.count({
           where: {
             type: "cheque",
@@ -190,8 +191,8 @@ export const dailyRecordRouter = router({
           throw new TRPCError({
             code: "BAD_REQUEST",
             message:
-              "Tutarı onay bekleyen banka çeki var: çekin tutarı iki okumada tutmadı. " +
-              "Çek kartındaki doğru tutara basın, sonra günü kilitleyin.",
+              "Tutarı yönetici onayı bekleyen banka çeki var: çekin tutarı iki okumada tutmadı. " +
+              "Yöneticinize bildirin; tutarı o onayladıktan sonra günü kilitleyin.",
           });
         }
         if (unconfirmed > 0) {

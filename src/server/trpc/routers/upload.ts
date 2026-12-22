@@ -1068,10 +1068,12 @@ ${lines}
    * Banka çeki: tutar onayı ve düzeltme (sahibi, 22.12.2026 — Mavi Mağusa'nın
    * 18.140,00'lık çekleri 18.467,00 / 18.402,00 okunmuş, tarihler 2032 / 2023
    * çıkmıştı). Çek iki kez okunur; iki okuma tutmuyorsa tutar "onay bekliyor"
-   * kalır ve mağaza çekteki doğru tutara basar. Aynı uçla tarih ve çek
-   * numarası da düzeltilir. Belge yeniden OKUNMAZ; verilen değer yazılır ve
-   * sonraki yeniden okumalarda da korunur (user_meta_json). Kilitli günde
-   * yalnız yönetici.
+   * kalır. TUTARI YALNIZ YÖNETİCİ onaylar (sahibi, 22.12.2026: "çekteki
+   * doğru tutar kısmını personellere sormaman lazım") — kasada nakit sayılan
+   * rakamı, o kasanın sorumlusu seçmez. Tarih ve çek numarası mağazaca da
+   * düzeltilebilir. Belge yeniden OKUNMAZ; verilen değer yazılır ve sonraki
+   * yeniden okumalarda da korunur (user_meta_json). Kilitli günde yalnız
+   * yönetici.
    */
   fixCheque: withAuditProtected("Upload")
     .input(uploadFixChequeSchema)
@@ -1088,6 +1090,9 @@ ${lines}
       }
       if (upload.daily_record.status === "locked" && ctx.user.role !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "Gün kilitli — çeki yalnız yönetici değiştirebilir." });
+      }
+      if (input.amount != null && ctx.user.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Çekin tutarını yalnız yönetici onaylar." });
       }
       if (input.cheque_no) {
         const dup = await ctx.prisma.cheque.findFirst({

@@ -11,7 +11,8 @@
  * alan ancak okumalar birbirini tutuyorsa kesinleşir:
  *  - TUTAR: iki okumanın kutu rakamları ve yazıyla tutarları — okunabilen
  *    hepsi — aynı olmalı, en az bir kutu ve bir yazı bulunmalı. Değilse
- *    sistem seçmez; adaylar mağazaya sorulur (fatura tutarındaki kural).
+ *    sistem seçmez; adayları YÖNETİCİ onaylar. Mağazaya sorulmaz (sahibi,
+ *    22.12.2026): kasada nakit sayılan rakamı kasanın sorumlusu seçmez.
  *  - TARİH: çekin alındığı güne göre akla yatkın olmalı (bkz.
  *    plausibleChequeDate) ve iki okuma çelişmemeli; değilse boş bırakılır.
  *  - ÇEK NO: basılı numara ile MICR şeridinin ilk grubu.
@@ -107,7 +108,7 @@ export function assessChequeAmount(reads: ChequeRead[]): ChequeAmountVerdict {
         : boxes.length === 0
           ? `Çekin tutarı yalnız yazıdan okundu (${fmt(best)}); kutudaki rakam okunamadı.`
           : `Çekin tutarı tek okumaya dayanıyor (${fmt(best)}).`;
-  return { amount: best, confirmed: false, candidates: distinct, note: `${why} Doğru tutarı seçin.` };
+  return { amount: best, confirmed: false, candidates: distinct, note: why };
 }
 
 /**

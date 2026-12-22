@@ -596,7 +596,8 @@ export function UploadList({ storeId, date }: { storeId: string; date: string })
                     ? undefined
                     : u.type === "expense"
                       ? (amount: number) => confirmAmount.mutate({ id: u.id, amount })
-                      : u.type === "cheque"
+                      : // Çekin tutarını yalnız yönetici onaylar; mağazaya sorulmaz (22.12.2026).
+                        u.type === "cheque" && isAdmin
                         ? (amount: number) => fixCheque.mutate({ id: u.id, amount })
                         : undefined
                 }
@@ -1271,9 +1272,12 @@ function getHeroAmount(
     };
   }
   if (upload.cheque) {
+    const waiting = (upload.parsed_data_json as { amount_needs_review?: boolean } | null)?.amount_needs_review;
     return {
       value: num(upload.cheque.amount),
-      unit: `${upload.cheque.currency ?? "TRY"} · Banka çeki (nakit sayılır)`,
+      unit: waiting
+        ? `${upload.cheque.currency ?? "TRY"} · Banka çeki · tutar onay bekliyor`
+        : `${upload.cheque.currency ?? "TRY"} · Banka çeki (nakit sayılır)`,
     };
   }
   if (upload.expense) {
@@ -1392,8 +1396,9 @@ function ParsedFields({
   }
   if (upload.cheque) {
     const c = upload.cheque;
-    // Çek iki kez okunur; iki okuma tutmadıysa tutar onay bekler, tarih akla
-    // yatkın okunamadıysa boş kalır (22.12.2026).
+    // Çek iki kez okunur; iki okuma tutmadıysa tutar YÖNETİCİ onayı bekler
+    // (adaylar mağazaya gösterilmez, sorulmaz), tarih akla yatkın
+    // okunamadıysa boş kalır (22.12.2026).
     const p = upload.parsed_data_json as {
       amount_note?: string | null;
       amount_needs_review?: boolean;
@@ -1452,6 +1457,11 @@ function ParsedFields({
               {p.amount_note ? `${p.amount_note} ` : ""}Tutar onaylanmadan gün kilitlenemez.
             </span>
           </div>
+        ) : null}
+        {p?.amount_needs_review && !onConfirmAmount ? (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+            Çekin tutarı yönetici onayı bekliyor. Yöneticinize bildirin; onaylanmadan gün kilitlenemez.
+          </p>
         ) : null}
         {!c.cheque_date && onFixChequeDate ? (
           <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 ring-1 ring-amber-200">
