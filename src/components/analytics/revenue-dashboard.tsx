@@ -2,8 +2,6 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -187,9 +185,6 @@ function Hero({ data, month, year }: { data: RevenueSummary; month: number; year
     { key: "cash", label: "Nakit", value: data.cash, color: INK.cash },
     { key: "other", label: "Diğer ödeme", hint: "Kartuş, çek, havale…", value: data.other, color: INK.other },
   ].filter((p) => Math.abs(p.value) >= 0.005);
-  // Sisteme girilmeden önceki boş aylar çizilmez (eğri sıfırdan fırlamasın).
-  const firstIdx = data.sparkline.findIndex((s) => s.total > 0);
-  const spark = firstIdx >= 0 ? data.sparkline.slice(firstIdx) : [];
 
   return (
     <section aria-label="Ay toplamı" className="grid grid-cols-1 overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:grid-cols-5">
@@ -235,35 +230,6 @@ function Hero({ data, month, year }: { data: RevenueSummary; month: number; year
           ))}
         </ul>
 
-        {spark.length >= 2 ? (
-          <div className="mt-5">
-            <div className="mb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Aylık ciro</div>
-            <div aria-hidden className="h-16">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={spark} margin={{ top: 4, right: 2, left: 2, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="rev-spark" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={INK.pos} stopOpacity={0.12} />
-                      <stop offset="100%" stopColor={INK.pos} stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <Tooltip
-                    cursor={{ stroke: GRID }}
-                    content={({ active, payload }) =>
-                      active && payload?.[0] ? <InkTooltip title={String((payload[0].payload as { label: string }).label)} rows={[{ label: "Ciro", value: Number(payload[0].value) }]} /> : null
-                    }
-                  />
-                  <Area type="monotone" dataKey="total" stroke={INK.pos} strokeWidth={2} fill="url(#rev-spark)" dot={false} isAnimationActive={false} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
-              <span>{spark[0]?.label}</span>
-              <span>{spark[spark.length - 1]?.label}</span>
-            </div>
-            <SrTable caption="Aylık ciro" head={["Ay", "Ciro (₺)"]} rows={spark.map((s) => [s.label, fmt(s.total)])} />
-          </div>
-        ) : null}
       </div>
     </section>
   );
@@ -374,36 +340,106 @@ function Insights({ data, month, year }: { data: RevenueSummary; month: number; 
 }
 
 // ───────────────── Mağazalar ─────────────────
+/**
+ * Mağaza sıralaması (sahibi, 22.12.2026: "renklendirme olsun, anlaşılabilirlik
+ * olsun … mağazanın satışlarının % kaçı nakittir, güzel belirtilsin"). Her
+ * satırda iki ayrı okuma var ve ikisi karışmaz:
+ *  - SOLDA ciro: tutar, cirodaki payı ve en büyük mağazaya göre çubuk. Çubuk
+ *    markanın rengindedir (Marka karşılaştırmasıyla aynı renk).
+ *  - SAĞDA nakit: o mağazanın KENDİ satışının yüzde kaçı nakit. (İki yüzde
+ *    karıştı — sahibi: "cironun %28,5'i yazar, sonra nakit payı %15,1 der, bu
+ *    ne demek" — o yüzden etiketler neyin yüzdesi olduğunu açıkça söyler.) Gösterge
+ *    0–100 ölçeğindedir, bütün satırlarda aynı genişlikte — mağazalar arası
+ *    nakit payı göz hizasında karşılaştırılır. Yeşil, sayfadaki "Nakit" rengi.
+ * İlk üç sıra rozeti dolu, ötekiler soluk.
+ */
 function Stores({ data }: { data: RevenueSummary }) {
   if (data.by_store.length === 0) return null;
   const max = data.by_store[0]?.total ?? 0;
   const brandOf = new Map(data.by_brand.flatMap((b) => b.stores.map((s) => [s.store_id, b.brand_name] as const)));
-  const brands = data.by_brand.map((b) => b.brand_name);
+  const rows = data.by_store.map((s) => ({ ...s, cashPct: pct(s.cash, s.total) }));
+  const withSales = rows.filter((r) => r.total > 0);
+  const hi = [...withSales].sort((a, b) => b.cashPct - a.cashPct)[0];
+  const lo = [...withSales].sort((a, b) => a.cashPct - b.cashPct)[0];
   return (
-    <Panel title="Mağaza sıralaması" subtitle="Toplam ciroya göre · nakit payı ile">
-      {brands.length >= 2 ? <Legend items={brands.map((b) => ({ label: b, color: brandColor(b) }))} /> : null}
-      <ol className="grid gap-3.5">
-        {data.by_store.map((s, i) => (
-          <li key={s.store_id}>
-            <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">{i + 1}</span>
-                <span className="truncate font-medium">{s.store_name}</span>
-              </span>
-              <span className="shrink-0 tabular-nums">
-                <span className="font-semibold">{fmt(s.total)} ₺</span>
-                <span className="ml-2 inline-block w-12 text-right text-xs text-muted-foreground">{fmtPct(pct(s.total, data.total))}</span>
-              </span>
-            </div>
-            <div className="mt-1.5 flex items-center gap-3 pl-6">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                <div className="h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500" style={{ width: `${pct(s.total, max)}%`, background: brandColor(brandOf.get(s.store_id)) }} />
+    <Panel title="Mağaza sıralaması" subtitle="Ciroya göre sıralı · solda mağazanın toplam cirodaki payı, sağda kendi satışının nakit kısmı">
+      <div aria-hidden className="mb-1 flex items-end justify-between gap-4 border-b border-border pb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        <span>Mağaza · ciro</span>
+        <span className="flex w-28 shrink-0 items-center gap-1.5 sm:w-32">
+          <Swatch color={INK.cash} />
+          Satışın nakdi
+        </span>
+      </div>
+      <ol className="divide-y divide-border">
+        {rows.map((s, i) => {
+          const brand = brandOf.get(s.store_id);
+          return (
+            <li key={s.store_id} className="flex items-stretch gap-4 py-3 last:pb-0">
+              <div className="flex min-w-0 flex-1 gap-3">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-md text-xs font-semibold tabular-nums",
+                    i === 0 ? "bg-foreground text-background" : i < 3 ? "bg-foreground/10 text-foreground" : "bg-muted text-muted-foreground"
+                  )}
+                >
+                  {i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <span className="min-w-0 break-words text-sm font-medium">
+                      <span className="sr-only">{i + 1}. </span>
+                      {s.store_name}
+                    </span>
+                    <span className="shrink-0 text-sm font-semibold tabular-nums">{fmt(s.total)} ₺</span>
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {brand ? (
+                        <>
+                          <Swatch color={brandColor(brand)} />
+                          <span className="truncate">{brand}</span>
+                        </>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 tabular-nums">
+                      <span className="hidden sm:inline">toplam cironun </span>
+                      {fmtPct(pct(s.total, data.total))}
+                      <span className="hidden sm:inline">&apos;i</span>
+                      <span className="sr-only sm:hidden"> toplam cirodaki payı</span>
+                    </span>
+                  </div>
+                  <div aria-hidden className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500"
+                      style={{ width: `${Math.max(0, pct(s.total, max))}%`, background: brandColor(brand) }}
+                    />
+                  </div>
+                </div>
               </div>
-              <span className="w-20 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">nakit {fmtPct(pct(s.cash, s.total))}</span>
-            </div>
-          </li>
-        ))}
+              <div className="flex w-28 shrink-0 flex-col justify-center border-l border-border pl-4 sm:w-32">
+                <div className="text-lg font-semibold leading-none tabular-nums">
+                  <span className="sr-only">Satışının nakit kısmı </span>
+                  {fmtPct(s.cashPct)}
+                </div>
+                <div aria-hidden className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                  <div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, s.cashPct))}%`, background: INK.cash }} />
+                </div>
+                <div className="mt-1.5 truncate text-[11px] tabular-nums text-muted-foreground" title={`Nakit ${fmt(s.cash)} ₺`}>
+                  {fmt(s.cash)} ₺<span className="hidden sm:inline"> nakit</span>
+                </div>
+              </div>
+            </li>
+          );
+        })}
       </ol>
+      {hi && lo && withSales.length >= 2 ? (
+        <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
+          Bütün mağazalarda nakit payı <span className="font-medium text-foreground tabular-nums">{fmtPct(pct(data.cash, data.total))}</span> · en yüksek{" "}
+          <span className="font-medium text-foreground">{hi.store_name}</span> <span className="tabular-nums">{fmtPct(hi.cashPct)}</span> · en düşük{" "}
+          <span className="font-medium text-foreground">{lo.store_name}</span> <span className="tabular-nums">{fmtPct(lo.cashPct)}</span>
+        </p>
+      ) : null}
     </Panel>
   );
 }
