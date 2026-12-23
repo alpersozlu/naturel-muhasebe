@@ -6,6 +6,15 @@ import {
   parseVoucherBarcode,
   type VoucherCheckResult,
 } from "@/lib/gift-voucher-rules";
+import {
+  addDays,
+  dateWindowFromBlock,
+  judgeMissingReceipt,
+  missingReceiptReason,
+  splitFaturaNo,
+  type BlockPoint,
+  type MissingReceiptVerdict,
+} from "@/lib/mavi-receipt-dating";
 
 const num = (d: { toNumber(): number } | null | undefined) => d?.toNumber() ?? 0;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -87,16 +96,19 @@ export async function findMaviReceipt(prisma: PrismaClient, ref: string) {
     if (refs.length > 1) return { receipt: null, ambiguous: true, near: false };
   }
   if (!/^\d{10,}$/.test(clean)) return { receipt: null, ambiguous: false, near: false };
-  const near = await prisma.maviReceipt.findMany({
-    where: { ref: { startsWith: clean.slice(0, 6) } },
+  // Tek hane farklı adaylar doğrudan üretilip aranır. Eskiden "ilk 6 hanesi
+  // aynı fişlerden 5.000'i" çekilip süzülüyordu; mağaza başına fiş 18–35 bine
+  // çıkınca (23.12.2026 geriye dönük yükleme) arama rastgele kırpılıyordu.
+  // İlk 6 hane (mağaza kodu) yine sabit: başka mağazanın fişi aday değildir.
+  const variants: string[] = [];
+  for (let i = 6; i < clean.length; i++) {
+    for (let d = 0; d <= 9; d++) {
+      if (String(d) !== clean[i]) variants.push(clean.slice(0, i) + d + clean.slice(i + 1));
+    }
+  }
+  const hits = await prisma.maviReceipt.findMany({
+    where: { ref: { in: variants } },
     include: { store: { select: { name: true } } },
-    take: 5000,
-  });
-  const hits = near.filter((r) => {
-    if (r.ref.length !== clean.length) return false;
-    let diff = 0;
-    for (let i = 0; i < clean.length; i++) if (r.ref[i] !== clean[i] && ++diff > 1) return false;
-    return diff === 1;
   });
   if (hits.length === 1) return { receipt: hits[0]!, ambiguous: false, near: true };
   return { receipt: null, ambiguous: hits.length > 1, near: false };
@@ -130,6 +142,70 @@ export async function missingReceiptSourceLoaded(
     used_date: usedDate,
     store_latest_receipt_date: latest ? iso(latest.date) : null,
   });
+}
+
+/** Mavi mağaza kodları — blok bütün mağazalarca paylaşılır, hepsinde aranır. */
+const MAVI_STORE_CODES = ["9400", "9401", "9402", "9403"] as const;
+const BEFORE_LOOKBACK_DAYS = 14;
+
+/**
+ * Bulunamayan fişi numarasından tarihle (bkz. lib/mavi-receipt-dating.ts):
+ * fiş, dosyası sistemde olmayan bir döneme mi düşüyor (doğrulanamaz), yoksa
+ * kayıtları tam olan günlere mi (numara yanlış)? Karar verilemezse
+ * `reason: null` — genel "kayıtlarda yok" mesajı kalır.
+ */
+export async function explainMissingReceipt(
+  prisma: PrismaClient,
+  ref: string,
+  usedDate: string | null
+): Promise<{ verdict: MissingReceiptVerdict; reason: string | null }> {
+  const none = { verdict: { kind: "unknown" } as MissingReceiptVerdict, reason: null };
+  const clean = cleanReceiptRef(ref);
+  const parts = splitFaturaNo(clean);
+  if (!parts) return none;
+
+  const sameBlock = await prisma.maviReceipt.findMany({
+    where: { OR: MAVI_STORE_CODES.map((c) => ({ ref: { startsWith: `${c}0000${parts.block}` } })) },
+    select: { ref: true, date: true },
+  });
+  const points: BlockPoint[] = [];
+  for (const r of sameBlock) {
+    const p = splitFaturaNo(r.ref);
+    if (p && p.block === parts.block) points.push({ counter: p.counter, date: iso(r.date) });
+  }
+  const window = dateWindowFromBlock(parts.counter, points);
+  if (window.kind === "unknown") return none;
+
+  const prefix = `${parts.store_code}0000`;
+  const anyOfStore = await prisma.maviReceipt.findFirst({
+    where: { ref: { startsWith: prefix } },
+    orderBy: { date: "asc" },
+    select: { store_id: true, date: true, store: { select: { name: true } } },
+  });
+  if (!anyOfStore) return none;
+
+  // Kapsamı aranacak gün aralığı.
+  let from: string | null = null;
+  let to: string | null = null;
+  if (window.kind === "between") [from, to] = [window.from, window.to];
+  else if (window.kind === "after") [from, to] = [window.from, usedDate ?? window.from];
+  else if (window.estimate) [from, to] = [addDays(window.estimate, -BEFORE_LOOKBACK_DAYS), window.to];
+  const covered = new Set<string>();
+  if (from && to && from <= to) {
+    const days = await prisma.maviReceipt.findMany({
+      where: { store_id: anyOfStore.store_id, date: { gte: new Date(`${from}T00:00:00.000Z`), lte: new Date(`${to}T00:00:00.000Z`) } },
+      select: { date: true },
+      distinct: ["date"],
+    });
+    for (const d of days) covered.add(iso(d.date));
+  }
+  const verdict = judgeMissingReceipt({
+    window,
+    used_date: usedDate,
+    covered_days: covered,
+    store_first_day: iso(anyOfStore.date),
+  });
+  return { verdict, reason: missingReceiptReason(verdict, anyOfStore.store.name) };
 }
 
 export type ClaimInput = {
@@ -178,7 +254,15 @@ export async function previewClaim(prisma: PrismaClient, input: ClaimInput): Pro
   const sourceLoaded = found.receipt && !found.near
     ? true
     : await missingReceiptSourceLoaded(prisma, input.receipt_ref, input.used_date ?? null);
-  const nearAccepted = found.near && sourceLoaded;
+  // Fiş birebir bulunamadıysa ve dosya bekleniyor değilse numarayı tarihle.
+  // Tarihleme bilgi amaçlıdır: hata verirse kayıt akışı etkilenmez.
+  const explained =
+    sourceLoaded && !found.ambiguous && (!found.receipt || found.near)
+      ? await explainMissingReceipt(prisma, input.receipt_ref, input.used_date ?? null).catch(() => null)
+      : null;
+  // Okutulan numara dosyası olmayan bir döneme düşüyorsa (eski fiş), tek hane
+  // farklı komşu başka bir fiştir — ona bağlanmaz.
+  const nearAccepted = found.near && sourceLoaded && explained?.verdict.kind !== "no_file";
   const receipt = found.near && !nearAccepted ? null : found.receipt;
   const ambiguous = found.ambiguous;
 
@@ -206,7 +290,8 @@ export async function previewClaim(prisma: PrismaClient, input: ClaimInput): Pro
   // "Verimizden eski" tahmini KALDIRILDI (18.11.2026): fiş numaraları tarih
   // sırasıyla artmıyor — Mağusa'nın yalnız 24.10'daki 92 fişi 8,7 milyondan
   // 13,2 milyona dağılıyor — yani numaraya bakıp fişin eski olduğu söylenemez.
-  const reasons = [...check.reasons];
+  // Fiş yoksa genel "kayıtlarda yok" yerine, varsa tarihlemeden çıkan sebep.
+  const reasons = !receipt && check.status === "fail" && explained?.reason ? [explained.reason] : [...check.reasons];
   if (!parsed.ok) reasons.unshift(parsed.reason);
   if (ambiguous) reasons.unshift("Fiş numarası birden çok kayda yakın — numarayı yeniden okutun.");
   const status: VoucherCheckResult["status"] = !parsed.ok || ambiguous ? "fail" : check.status;
@@ -261,7 +346,7 @@ export async function recheckPending(
         { status: "fail", mavi_receipt_id: null, overridden_at: null, created_at: { gte: since } },
       ],
     },
-    select: { id: true, barcode: true, amount: true, receipt_ref: true, used_date: true, is_manual: true, status: true, mavi_receipt_id: true },
+    select: { id: true, barcode: true, amount: true, receipt_ref: true, used_date: true, is_manual: true, status: true, mavi_receipt_id: true, reasons: true },
   });
   const linked = await prisma.giftVoucherClaim.findMany({
     where: { mavi_receipt_id: { not: null }, overridden_at: null, created_at: { gte: since } },
@@ -295,8 +380,14 @@ export async function recheckPending(
       receipt_ref: c.receipt_ref,
       used_date: c.used_date ? iso(c.used_date) : null,
     });
-    // Fiş hâlâ yoksa ve karar da aynıysa dokunma.
-    if (p.check.status === c.status && !p.receipt) continue;
+    // Fiş hâlâ yoksa ve karar da aynıysa durum değişmez; yalnız sebep metni
+    // eskidiyse (ör. "kayıtlarda yok" → "o dönemin dosyası yok") tazelenir.
+    if (p.check.status === c.status && !p.receipt) {
+      if (!opts.dryRun && JSON.stringify(p.check.reasons) !== JSON.stringify(c.reasons)) {
+        await prisma.giftVoucherClaim.update({ where: { id: c.id }, data: { reasons: p.check.reasons } });
+      }
+      continue;
+    }
     changes.push({ id: c.id, barcode: c.barcode, from: c.status, to: p.check.status, receipt_ref: c.receipt_ref });
     if (opts.dryRun) continue;
     await prisma.giftVoucherClaim.update({
