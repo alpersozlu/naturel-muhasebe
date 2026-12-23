@@ -74,6 +74,45 @@ export type RevenueSummary = {
   }>;
   /** Pzt (0) → Pzr (6) sıralı, sadece cari ay */
   weekday_pattern: Array<{ dow: number; label: string; total: number; days: number; avg: number }>;
+
+  /**
+   * Mağazalar aylara göre (sahibi, 23.12.2026: "eski aylara göre kıyaslama
+   * yapmam lazım"). Seçili ayla biten, verisi olan en çok 6 ay; her mağaza
+   * için ayın cirosu, nakdi ve özeti yüklenmiş gün sayısı. `mom` seçili ayı
+   * geçen ayın AYNI GÜN ARALIĞIYLA karşılaştırır (ay sürerken 1..son veri
+   * günü) — süren ayı bitmiş ayın tamamıyla kıyaslamak hep "düşüş" gösterirdi.
+   */
+  store_months: {
+    months: Array<{ month_key: string; label: string; year: number; days_in_month: number; current: boolean }>;
+    /** Baştan atılan ay sayısı: sisteme yarıdan azı girilmiş eski aylar sütun olmaz. */
+    skipped_partial: number;
+    rows: StoreMonthsRow[];
+    /** Bütün mağazalar — aynı sütunlar. */
+    total: StoreMonthsRow;
+  };
+};
+
+export type StoreMonthCell = {
+  total: number;
+  cash: number;
+  /** Özeti yüklenmiş gün sayısı (Toplam satırında mağaza-günü). */
+  days: number;
+  /** O ay için beklenen günün %80'inden azı yüklü — rakam ayın tamamı değil. */
+  partial: boolean;
+};
+
+export type StoreMonthsRow = {
+  store_id: string;
+  store_name: string;
+  brand_name: string;
+  /** `months` ile aynı sırada. */
+  cells: StoreMonthCell[];
+  mom: CompareSide & {
+    /** Nakit payındaki değişim, puan (0,023 = +2,3 puan) — yalnız comparable ise. */
+    cash_share_change: number | null;
+    /** Seçili ayın kendisi eksik yüklü (geçen ayın aynı günlerinin %80'inden az) — karşılaştırılmaz. */
+    cur_short: boolean;
+  };
 };
 
 export type CompareSide = {
@@ -150,6 +189,12 @@ export function emptyRevenueSummary(): RevenueSummary {
     cash_ratio_trend: [],
     by_brand: [],
     weekday_pattern: [],
+    store_months: {
+      months: [],
+      skipped_partial: 0,
+      rows: [],
+      total: { store_id: "", store_name: "", brand_name: "", cells: [], mom: { ...noCompare, cash_share_change: null, cur_short: false } },
+    },
   };
 }
 
@@ -222,12 +267,15 @@ export async function revenueSummary(
 
   // Gün düzeyinde: ay → gün → { ciro, mağaza-günü } (genel ve marka başına) —
   // aynı gün aralığında karşılaştırma için.
-  type DayCell = { total: number; stores: Set<string> };
+  type DayCell = { total: number; cash: number; stores: Set<string> };
   const dayAll: Record<string, Record<number, DayCell>> = {};
   const dayByBrand: Record<string, Record<string, Record<number, DayCell>>> = {};
-  const addDay = (bag: Record<string, Record<number, DayCell>>, mk: string, d: number, store: string, amount: number) => {
-    const cell = ((bag[mk] ??= {})[d] ??= { total: 0, stores: new Set() });
+  const dayByStore: Record<string, Record<string, Record<number, DayCell>>> = {};
+  const storeMeta: Record<string, { name: string; brand: string }> = {};
+  const addDay = (bag: Record<string, Record<number, DayCell>>, mk: string, d: number, store: string, amount: number, cashAmount: number) => {
+    const cell = ((bag[mk] ??= {})[d] ??= { total: 0, cash: 0, stores: new Set() });
     cell.total += amount;
+    cell.cash += cashAmount;
     cell.stores.add(store);
   };
   const coverageMap: Record<string, { name: string; days: Set<number> }> = {};
@@ -245,8 +293,10 @@ export async function revenueSummary(
     const brandName = s.daily_record.store.brand.name;
     brandNames[brandId] = brandName;
 
-    addDay(dayAll, mk, date.getUTCDate(), s.daily_record.store_id, sTotal);
-    addDay((dayByBrand[brandId] ??= {}), mk, date.getUTCDate(), s.daily_record.store_id, sTotal);
+    addDay(dayAll, mk, date.getUTCDate(), s.daily_record.store_id, sTotal, sCash);
+    addDay((dayByBrand[brandId] ??= {}), mk, date.getUTCDate(), s.daily_record.store_id, sTotal, sCash);
+    addDay((dayByStore[s.daily_record.store_id] ??= {}), mk, date.getUTCDate(), s.daily_record.store_id, sTotal, sCash);
+    storeMeta[s.daily_record.store_id] ??= { name: s.daily_record.store.name, brand: brandName };
 
     // All-stores monthly bucket
     monthlyAll[mk] ??= { total: 0, cash: 0, pos: 0 };
@@ -298,6 +348,36 @@ export async function revenueSummary(
       const dow = (date.getUTCDay() + 6) % 7; // 0=Mon
       weekdayTotals[dow]!.total += sTotal;
       weekdayTotals[dow]!.daySet.add(date.toISOString());
+    }
+  }
+
+  // Özeti olmayan ama "yüklü" sayılan günler: "satış olmadı" diye 0,00 ile
+  // kapatılan gün ve gün birleşmesinin özetsiz günleri (özet grubun son
+  // günündedir, bütün grubu kapsar). Ciroya 0 eklerler; yalnız kapsam ve
+  // "karşılaştırılabilir mi" sayımına girerler. Sayılmadıklarında birleşmesi
+  // çok olan mağaza (Derimod Lefkoşa, Kasım 2026: 30 günün 24'ü özetli) eksik
+  // yüklenmiş görünüp karşılaştırma dışı kalıyordu.
+  const groupsWithSummary = new Set(extSummaries.map((s) => s.daily_record.merge_group_id).filter((g): g is string => !!g));
+  const quietDays = await prisma.dailyRecord.findMany({
+    where: {
+      date: { gte: extStart, lt: currentEnd },
+      ...storeScope,
+      store_summary: null,
+      OR: [{ no_sales: true }, { merge_group_id: { not: null } }],
+    },
+    select: { store_id: true, date: true, no_sales: true, merge_group_id: true, store: { select: { name: true, brand_id: true, brand: { select: { name: true } } } } },
+  });
+  for (const r of quietDays) {
+    if (!r.no_sales && !(r.merge_group_id && groupsWithSummary.has(r.merge_group_id))) continue;
+    const mk = monthKey(r.date);
+    const dayN = r.date.getUTCDate();
+    addDay(dayAll, mk, dayN, r.store_id, 0, 0);
+    addDay((dayByBrand[r.store.brand_id] ??= {}), mk, dayN, r.store_id, 0, 0);
+    addDay((dayByStore[r.store_id] ??= {}), mk, dayN, r.store_id, 0, 0);
+    storeMeta[r.store_id] ??= { name: r.store.name, brand: r.store.brand.name };
+    brandNames[r.store.brand_id] ??= r.store.brand.name;
+    if (r.date >= currentStart && r.date < currentEnd) {
+      (coverageMap[r.store_id] ??= { name: r.store.name, days: new Set() }).days.add(dayN);
     }
   }
 
@@ -396,13 +476,15 @@ export async function revenueSummary(
   /** Ayın 1..cutoff günleri: ciro + mağaza-günü. cutoff ≥ ayın uzunluğu ise tüm ay. */
   const windowOf = (bag: Record<string, Record<number, DayCell>>, mk: string, cutoff: number) => {
     let total = 0;
+    let cash = 0;
     let storeDays = 0;
     for (const [d, cell] of Object.entries(bag[mk] ?? {})) {
       if (Number(d) > cutoff) continue;
       total += cell.total;
+      cash += cell.cash;
       storeDays += cell.stores.size;
     }
-    return { total, storeDays };
+    return { total, cash, storeDays };
   };
   const cutoff = ongoing ? window_end_day : 31;
   const curWin = windowOf(dayAll, currentKey, cutoff);
@@ -415,15 +497,7 @@ export async function revenueSummary(
     mom: compareSide(curWin.total, curWin.storeDays, momWin.total, momWin.storeDays),
     yoy: compareSide(curWin.total, curWin.storeDays, yoyWin.total, yoyWin.storeDays),
   };
-  // "Satış olmadı" diye 0,00 ile kapatılan gün veri eksiği değildir: kapsamda
-  // dolu gün sayılır. Ciroya ve günlük ortalamalara dokunmaz (0 ekler).
-  const noSaleDays = await prisma.dailyRecord.findMany({
-    where: { no_sales: true, date: { gte: currentStart, lt: currentEnd }, ...storeScope },
-    select: { store_id: true, date: true, store: { select: { name: true } } },
-  });
-  for (const r of noSaleDays) {
-    (coverageMap[r.store_id] ??= { name: r.store.name, days: new Set() }).days.add(r.date.getUTCDate());
-  }
+  // ("Satış olmadı" günleri ve birleşmenin özetsiz günleri yukarıda kapsama eklendi.)
   const coverage: RevenueSummary["coverage"] = {
     elapsed_days,
     ongoing,
@@ -472,6 +546,79 @@ export async function revenueSummary(
     })
     .sort((a, b) => b.total - a.total);
 
+  // ---- Mağazalar aylara göre: seçili ayla biten, verisi olan en çok 6 ay ----
+  const STORE_MONTHS = 6;
+  /** Baştaki ay, bütün mağazaların beklenen gününün bu kadarından azı yüklüyse sütun olmaz. */
+  const MIN_MONTH_COVERAGE = 0.5;
+  let monthCols: RevenueSummary["store_months"]["months"] = [];
+  for (let offset = STORE_MONTHS - 1; offset >= 0; offset--) {
+    const d = new Date(Date.UTC(filter.year, filter.month - 1 - offset, 1));
+    const y = d.getUTCFullYear();
+    const m = d.getUTCMonth() + 1;
+    monthCols.push({ month_key: ymKey(y, m), label: MONTH_LABELS_SHORT[m - 1]!, year: y, days_in_month: new Date(Date.UTC(y, m, 0)).getUTCDate(), current: offset === 0 });
+  }
+  // Sıra, mağaza sıralamasıyla aynı (seçili ayın cirosu); o ay verisi olmayan
+  // ama önceki aylarda görünen mağaza sona eklenir.
+  const rankedIds = by_store.map((s) => s.store_id);
+  const windowKeys = new Set(monthCols.map((c) => c.month_key));
+  const laterIds = Object.keys(dayByStore)
+    .filter((id) => !rankedIds.includes(id) && Object.keys(dayByStore[id]!).some((mk) => windowKeys.has(mk)))
+    .sort((a, b) => (storeMeta[a]?.name ?? "").localeCompare(storeMeta[b]?.name ?? "", "tr"));
+  const storeMonthIds = [...rankedIds, ...laterIds];
+  const storeCount = Math.max(1, storeMonthIds.length);
+  const expectedDays = (c: (typeof monthCols)[number]) => (c.current ? elapsed_days : c.days_in_month);
+  // Baştaki verisiz ya da sisteme çok az girilmiş ayları at (Ağustos–Eylül
+  // 2026: mağaza başına birkaç gün — yan yana konunca "ciro 30 kat arttı"
+  // gibi okunur). İlk yeterli aydan sonrası, boş olsa da sütun kalır.
+  let skipped_partial = 0;
+  while (monthCols.length > 1) {
+    const c = monthCols[0]!;
+    const w = windowOf(dayAll, c.month_key, 31);
+    if (w.storeDays >= expectedDays(c) * storeCount * MIN_MONTH_COVERAGE) break;
+    if (w.storeDays > 0) skipped_partial += 1;
+    monthCols = monthCols.slice(1);
+  }
+  /** Bir satırın (mağaza ya da bütün mağazalar) ay hücreleri. `n`: beklenen gün çarpanı. */
+  const monthCells = (bag: Record<string, Record<number, DayCell>>, n: number): StoreMonthCell[] =>
+    monthCols.map((c) => {
+      const w = windowOf(bag, c.month_key, 31);
+      return { total: w.total, cash: w.cash, days: w.storeDays, partial: w.storeDays > 0 && w.storeDays < expectedDays(c) * n * COMPARABLE_COVERAGE };
+    });
+  const momOf = (bag: Record<string, Record<number, DayCell>>): StoreMonthsRow["mom"] => {
+    const cur = windowOf(bag, currentKey, cutoff);
+    const prev = windowOf(bag, prevMonthKey, cutoff);
+    const side = compareSide(cur.total, cur.storeDays, prev.total, prev.storeDays);
+    // Tek mağazada ters yön de önemli: seçili ayın günleri eksikse "düşüş"
+    // gerçek değil (Mavi Girne, Aralık 2026: 22 günün 17'si yüklü → −%25).
+    const cur_short = side.comparable && cur.storeDays < prev.storeDays * COMPARABLE_COVERAGE;
+    const comparable = side.comparable && !cur_short;
+    return {
+      ...side,
+      comparable,
+      change: comparable ? side.change : null,
+      cash_share_change: comparable && cur.total > 0 && prev.total > 0 ? cur.cash / cur.total - prev.cash / prev.total : null,
+      cur_short,
+    };
+  };
+  const store_months: RevenueSummary["store_months"] = {
+    months: monthCols,
+    skipped_partial,
+    rows: storeMonthIds.map((id) => ({
+      store_id: id,
+      store_name: storeMeta[id]?.name ?? "—",
+      brand_name: storeMeta[id]?.brand ?? "",
+      cells: monthCells(dayByStore[id] ?? {}, 1),
+      mom: momOf(dayByStore[id] ?? {}),
+    })),
+    total: {
+      store_id: "",
+      store_name: "Bütün mağazalar",
+      brand_name: "",
+      cells: monthCells(dayAll, storeCount),
+      mom: momOf(dayAll),
+    },
+  };
+
   // ---- Weekday pattern ----
   const weekday_pattern = weekdayTotals.map((w, i) => ({
     dow: i,
@@ -501,5 +648,6 @@ export async function revenueSummary(
     cash_ratio_trend,
     by_brand,
     weekday_pattern,
+    store_months,
   };
 }

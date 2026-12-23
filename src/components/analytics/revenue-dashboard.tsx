@@ -15,7 +15,7 @@ import { AlertTriangle, ArrowDownRight, ArrowUpRight, Banknote, Minus } from "lu
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
 import { ChartSkeleton, StatCardSkeleton } from "@/components/shared/skeleton";
-import type { CompareSide, RevenueSummary } from "@/server/services/analytics/revenue";
+import type { CompareSide, RevenueSummary, StoreMonthsRow } from "@/server/services/analytics/revenue";
 
 /*
  * GELİR ANALİZİ — sakin, renkli ama ölçülü. Her renk bir varlığa bağlıdır ve
@@ -444,6 +444,152 @@ function Stores({ data }: { data: RevenueSummary }) {
   );
 }
 
+// ───────────────── Mağazalar aylara göre ─────────────────
+/**
+ * Mağazaları eski aylarla yan yana gösterir (sahibi, 23.12.2026: "eski aylara
+ * göre kıyaslama yapmam lazım"). Satır mağaza, sütun ay (eskiden yeniye); her
+ * hücrede o ayın cirosu ve o ayki satışın nakit kısmı. Çubuk, mağazanın KENDİ
+ * en iyi ayına göredir — satır boyunca gidişi gösterir, mağazalar arası
+ * büyüklüğü değil (o, üstteki sıralamada). Eksik yüklenmiş ay kehribar "N gün"
+ * notu alır; süren ay başlığında gün aralığını söyler. Son sütun seçili ayı
+ * geçen ayın AYNI günleriyle karşılaştırır.
+ */
+function StoreMonths({ data, month, year }: { data: RevenueSummary; month: number; year: number }) {
+  const sm = data.store_months;
+  if (sm.months.length < 2 || sm.rows.length === 0) return null;
+  const pm = prevMonthOf(year, month);
+  const end = data.compare.window_end_day;
+  const ongoing = data.coverage.ongoing;
+  const prevName = MONTHS[pm.m - 1];
+  const rows: Array<StoreMonthsRow & { isTotal?: boolean }> = sm.rows.length > 1 ? [...sm.rows, { ...sm.total, isTotal: true }] : sm.rows;
+  return (
+    <Panel
+      title="Mağazalar aylara göre"
+      subtitle={
+        <>
+          Her ayın cirosu, altında o ayki satışın nakit kısmı · son sütun {MONTHS[month - 1]}
+          {ongoing ? <span className="tabular-nums">&apos;ın 1–{end} günlerini</span> : " ayını"} {prevName}
+          {ongoing ? "'ın aynı günleriyle" : " ayıyla"} karşılaştırır
+        </>
+      }
+    >
+      <div className="relative overflow-x-auto">
+        <table className="w-full border-collapse text-left" style={{ minWidth: `${120 + sm.months.length * 132 + 160}px` }}>
+          <caption className="sr-only">Mağazaların aylara göre cirosu ve nakit payı</caption>
+          <thead>
+            <tr className="border-b border-border text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              <th scope="col" className="sticky left-0 z-10 w-[120px] bg-card py-2 pr-4 font-medium sm:w-auto">
+                Mağaza
+              </th>
+              {sm.months.map((c) => (
+                <th key={c.month_key} scope="col" className={cn("py-2 pl-4 text-right font-medium", c.current && "text-foreground")}>
+                  {c.label} <span className="tabular-nums">{c.year}</span>
+                  {c.current && ongoing ? <span className="block text-[10px] normal-case tracking-normal text-muted-foreground tabular-nums">1–{end}. günler</span> : null}
+                </th>
+              ))}
+              <th scope="col" className="py-2 pl-6 font-medium">
+                Geçen aya göre
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {rows.map((r) => {
+              const rowMax = Math.max(0, ...r.cells.map((c) => c.total));
+              const color = r.isTotal ? "hsl(var(--foreground) / 0.45)" : brandColor(r.brand_name);
+              return (
+                <tr key={r.store_id || "toplam"} className={cn(r.isTotal && "border-t-2 border-border")}>
+                  <th scope="row" className={cn("sticky left-0 z-10 bg-card py-3 pr-4 align-top", r.isTotal ? "font-semibold" : "font-medium")}>
+                    <div className="text-sm">{r.store_name}</div>
+                    {r.brand_name ? (
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground">
+                        <Swatch color={brandColor(r.brand_name)} />
+                        {r.brand_name}
+                      </div>
+                    ) : null}
+                  </th>
+                  {r.cells.map((c, i) => {
+                    const col = sm.months[i]!;
+                    if (c.days === 0) {
+                      return (
+                        <td key={col.month_key} className="py-3 pl-4 text-right align-top text-sm text-muted-foreground">
+                          <span aria-hidden>—</span>
+                          <span className="sr-only">veri yok</span>
+                        </td>
+                      );
+                    }
+                    return (
+                      <td key={col.month_key} className="py-3 pl-4 text-right align-top">
+                        <div className={cn("whitespace-nowrap text-sm tabular-nums", col.current || r.isTotal ? "font-semibold" : "font-medium")}>{fmt(c.total)} ₺</div>
+                        <div className="mt-0.5 flex items-center justify-end gap-1.5 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
+                          <Swatch color={INK.cash} />
+                          <span>
+                            nakit <span className="font-medium text-foreground">{fmtPct(pct(c.cash, c.total))}</span>
+                          </span>
+                        </div>
+                        <div aria-hidden className="mt-1.5 ml-auto h-1 w-full max-w-[112px] overflow-hidden rounded-full bg-muted">
+                          <div className="ml-auto h-full rounded-full" style={{ width: `${Math.max(0, pct(c.total, rowMax))}%`, background: color, opacity: c.partial || (col.current && ongoing) ? 0.45 : 1 }} />
+                        </div>
+                        {c.partial ? (
+                          <div
+                            className="mt-1 text-[11px] font-medium tabular-nums text-amber-800 dark:text-amber-300"
+                            title="Bu ayın bütün günleri sisteme yüklenmemiş — rakam ayın tamamı değil"
+                          >
+                            yalnız {c.days} {r.isTotal ? "mağaza-günü" : "gün"}
+                          </div>
+                        ) : null}
+                      </td>
+                    );
+                  })}
+                  <td className="whitespace-nowrap py-3 pl-6 align-top">
+                    <MonthChange mom={r.mom} />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
+        Çubuk, mağazanın kendi en yüksek ayına göredir · soluk çubuk: ay henüz bitmedi ya da eksik yüklü
+        {sm.skipped_partial > 0 ? " · daha eski aylar sisteme kısmen girildiği için gösterilmiyor" : ""}
+      </p>
+    </Panel>
+  );
+}
+
+/** Seçili ay ↔ geçen ayın aynı günleri: ciro değişimi ve nakit payı farkı (puan). */
+function MonthChange({ mom }: { mom: StoreMonthsRow["mom"] }) {
+  if (!mom.comparable || mom.change === null) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        <Minus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        {mom.cur_short ? "bu ay eksik yüklü" : mom.prev_store_days > 0 ? "geçen ay eksik yüklü" : "geçen ay veri yok"}
+      </span>
+    );
+  }
+  const up = mom.change >= 0;
+  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  const pts = mom.cash_share_change === null ? null : mom.cash_share_change * 100;
+  return (
+    <div className="text-xs tabular-nums">
+      <div className={cn("inline-flex items-center gap-1 text-sm font-semibold", up ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400")}>
+        <Icon className="h-4 w-4" aria-hidden />
+        <span className="sr-only">Ciro {up ? "artışı" : "düşüşü"} </span>
+        {fmtPct(Math.abs(mom.change * 100))}
+        <span className="text-[11px] font-normal text-muted-foreground">ciro</span>
+      </div>
+      {pts !== null ? (
+        <div className="mt-0.5 text-[11px] text-muted-foreground">
+          nakit payı{" "}
+          <span className="font-medium text-foreground">
+            {Math.abs(pts) < 0.05 ? "aynı" : `${pts > 0 ? "+" : "−"}${Math.abs(pts).toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} puan`}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 // ───────────────── Hafta günü ─────────────────
 function Weekdays({ data }: { data: RevenueSummary }) {
   const wd = data.weekday_pattern;
@@ -736,6 +882,7 @@ export function RevenueView({ data, year, month }: { data: RevenueSummary; year:
         <Stores data={data} />
         <Banks data={data} />
       </div>
+      <StoreMonths data={data} month={month} year={year} />
       <Daily data={data} month={month} />
       <Brands data={data} month={month} year={year} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
