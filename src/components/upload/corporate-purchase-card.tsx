@@ -17,6 +17,7 @@ import { formatDistanceToNow } from "date-fns";
 import { tr } from "date-fns/locale";
 import { trpc } from "@/lib/trpc";
 import {
+  corporatePurchaseTypeLabel,
   corporatePurchaseFormSchema,
   type CorporatePurchaseFormInput,
 } from "@/lib/zod-schemas/corporate-purchase";
@@ -177,6 +178,10 @@ export function CorporatePurchaseCard({
 
   const type = useWatch({ control, name: "type" });
   const isCorporate = type === "corporate";
+  const isStaffPremium = type === "staff_premium";
+  // Personel primi (kıyafetle ödenen prim) kararı yönetimindir — mağaza görmez.
+  const { data: me } = trpc.user.me.useQuery();
+  const isAdminUser = me?.role === "admin";
 
   // store_id ve date form alanı değil — prop olarak gelir, submit anında eklenir.
   // Bu sayede prop değişimine bağlı stale form state sorunu yaşanmaz.
@@ -234,7 +239,7 @@ export function CorporatePurchaseCard({
               control={control}
               name="type"
               render={({ field }) => (
-                <div className="grid grid-cols-2 gap-2 mt-1">
+                <div className={`grid gap-2 mt-1 ${isAdminUser ? "grid-cols-3" : "grid-cols-2"}`}>
                   <button
                     type="button"
                     disabled={disabled}
@@ -259,6 +264,20 @@ export function CorporatePurchaseCard({
                   >
                     Kurumsal
                   </button>
+                  {isAdminUser ? (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => field.onChange("staff_premium")}
+                      className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                        field.value === "staff_premium"
+                          ? "border-amber-500 bg-amber-50 text-amber-800"
+                          : "border-border text-muted-foreground hover:bg-accent/50"
+                      }`}
+                    >
+                      Personel primi
+                    </button>
+                  ) : null}
                 </div>
               )}
             />
@@ -366,10 +385,17 @@ export function CorporatePurchaseCard({
           {/* Ödeme durumu giriş anında sorulmaz — bu karta mağazada ödeme
               yapmayanlar (borçlular) girilir. Borç kapatınca Kurumsal & Yönetim
               analiz sayfasından 'ödendi' işaretlenir. */}
+          {isStaffPremium ? (
+            <p className="text-[11px] text-amber-800 bg-amber-50 rounded-md px-2.5 py-1.5">
+              İlk ayında çalışana prim kıyafet olarak verilir. Borç yazılmaz; Kurumsal & Yönetim
+              sayfasında &quot;Personel Primi&quot; altında görünür.
+            </p>
+          ) : (
           <p className="text-[11px] text-muted-foreground bg-muted/40 rounded-md px-2.5 py-1.5">
             Kayıt <span className="font-medium text-rose-600">borç</span> olarak
             eklenir. Ödendiğinde Kurumsal & Yönetim sayfasından işaretle.
           </p>
+          )}
 
           <div>
             <Label htmlFor="note" className="text-xs">
@@ -470,7 +496,7 @@ export function CorporatePurchaseCard({
                   <div className="font-medium truncate">
                     {TRY_FORMATTER.format(Number(r.amount))} {r.currency}
                     {" · "}
-                    {r.type === "corporate" ? "Kurumsal" : "Yönetim"}
+                    {corporatePurchaseTypeLabel(r.type)}
                   </div>
                   <div className="text-muted-foreground truncate">
                     {r.company_name ? `${r.company_name} — ` : ""}

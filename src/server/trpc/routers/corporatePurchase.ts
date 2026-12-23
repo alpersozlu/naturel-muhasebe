@@ -1,13 +1,15 @@
 import { TRPCError } from "@trpc/server";
 import { ingestCorporateReceipt } from "@/server/services/ocr/corporate-receipt-ingest";
 import { splitPaymentNote } from "@/lib/corporate-receipt-match";
-import { router, protectedProcedure } from "../trpc";
+import { router, protectedProcedure, adminProcedure } from "../trpc";
 import {
   corporatePurchaseCreateSchema,
   corporatePurchaseIdSchema,
   corporatePurchaseSetPaidSchema,
   corporatePurchaseSetGiftRecipientSchema,
+  corporatePurchaseSetTypeSchema,
   corporatePurchasesForStoreDateSchema,
+  STAFF_PREMIUM_TYPE,
 } from "@/lib/zod-schemas/corporate-purchase";
 import { assertCanAccessStore } from "@/lib/auth/permissions";
 import {
@@ -36,6 +38,11 @@ export const corporatePurchaseRouter = router({
     .input(corporatePurchaseCreateSchema)
     .mutation(async ({ ctx, input }) => {
       await assertCanAccessStore(ctx.user, input.store_id);
+      // Personel primi (kıyafetle ödenen prim) kararı yönetimindir.
+      const isStaffPremium = input.type === STAFF_PREMIUM_TYPE;
+      if (isStaffPremium && ctx.user.role !== "admin") {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Personel primi alışverişini yalnız yönetici girebilir." });
+      }
       // Önceki günler kilitlenmeden yeni güne kayıt girilemez.
       await assertPriorDaysLocked(
         ctx.prisma,
@@ -107,7 +114,8 @@ export const corporatePurchaseRouter = router({
           amount: input.amount,
           currency: input.currency,
           amount_try,
-          is_paid: input.is_paid,
+          // Prim borç değildir: kişi hak ettiği primi kıyafet olarak almıştır.
+          is_paid: isStaffPremium ? true : input.is_paid,
           note: [input.note, splitNote].filter(Boolean).join(" · ") || null,
         },
       });
@@ -126,11 +134,43 @@ export const corporatePurchaseRouter = router({
       if (row.daily_record.status === "locked" && ctx.user.role !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "Gün kilitli, yalnızca admin değiştirebilir" });
       }
+      if (row.type === STAFF_PREMIUM_TYPE && !input.is_paid) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Personel primi borç yapılamaz — prim karşılığı verilmiştir." });
+      }
       return ctx.prisma.corporatePurchase.update({
         where: { id: input.id },
         data: { is_paid: input.is_paid },
       });
     }),
+
+  /**
+   * Kaydın türünü değiştir (yalnız yönetici; kilitli günde de). Kasa hesabı
+   * türe bakmaz — yalnız Kurumsal & Yönetim sayfasındaki yeri değişir.
+   * Personel primine çevrilen kayıt borç olmaktan çıkar.
+   */
+  setType: adminProcedure.input(corporatePurchaseSetTypeSchema).mutation(async ({ ctx, input }) => {
+    const row = await ctx.prisma.corporatePurchase.findUnique({ where: { id: input.id } });
+    if (!row) throw new TRPCError({ code: "NOT_FOUND" });
+    const updated = await ctx.prisma.corporatePurchase.update({
+      where: { id: input.id },
+      data: {
+        type: input.type,
+        company_name: input.type === "corporate" ? row.company_name : null,
+        ...(input.type === STAFF_PREMIUM_TYPE ? { is_paid: true } : {}),
+      },
+    });
+    await ctx.prisma.auditLog.create({
+      data: {
+        user_id: ctx.user.id,
+        action: "update",
+        entity_type: "CorporatePurchase",
+        entity_id: row.id,
+        before_json: { type: row.type, is_paid: row.is_paid, company_name: row.company_name },
+        after_json: { type: updated.type, is_paid: updated.is_paid, company_name: updated.company_name },
+      },
+    });
+    return updated;
+  }),
 
   /** Hediye edilen kişiyi sonradan yaz / kaldır (Nebim fişi bu adla eşleşir). */
   setGiftRecipient: protectedProcedure

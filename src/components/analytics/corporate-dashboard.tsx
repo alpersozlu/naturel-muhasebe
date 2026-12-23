@@ -8,6 +8,7 @@ import {
   Wallet,
   Clock,
   Check,
+  Gift,
 } from "lucide-react";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
@@ -47,7 +48,7 @@ export function CorporateDashboard({
   if (isLoading) return <ChartSkeleton height={300} />;
 
   const isEmpty =
-    !data || (data.companies.length === 0 && data.management.length === 0);
+    !data || (data.companies.length === 0 && data.management.length === 0 && data.staff_premium.length === 0);
 
   if (isEmpty) {
     return (
@@ -110,6 +111,35 @@ export function CorporateDashboard({
           </div>
         </section>
       ) : null}
+
+      {/* Personel primi — ilk ayında çalışana prim kıyafet olarak verilir (sahibi, 23.12.2026).
+          Kurumsal / yönetim alışverişi değildir; üstteki toplam ve borç rakamlarına girmez. */}
+      {data.staff_premium.length > 0 ? (
+        <section>
+          <div className="flex items-center gap-2 mb-1">
+            <Gift className="h-4 w-4 text-amber-600" />
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+              Personel Primi ({data.staff_premium.length} kişi)
+            </h2>
+          </div>
+          <p className="text-xs text-muted-foreground mb-3">
+            İlk ayında çalışana prim kıyafet olarak verilir. Alışveriş borcu değildir, yukarıdaki
+            toplamlara girmez. {data.year} toplamı{" "}
+            <span className="font-medium text-foreground tabular-nums">{fmt(data.staff_premium_year_total)}</span>
+            {data.staff_premium_month_total > 0.005 ? (
+              <>
+                {" "}· {data.period_label}{" "}
+                <span className="font-medium text-foreground tabular-nums">{fmt(data.staff_premium_month_total)}</span>
+              </>
+            ) : null}
+          </p>
+          <div className="space-y-3">
+            {data.staff_premium.map((p) => (
+              <PartyCard key={`p-${p.name}`} party={p} kind="staff_premium" />
+            ))}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -119,10 +149,12 @@ function PartyCard({
   kind,
 }: {
   party: CorporateParty;
-  kind: "corporate" | "management";
+  kind: "corporate" | "management" | "staff_premium";
 }) {
-  const Icon = kind === "corporate" ? Building : User;
-  const tone = kind === "corporate" ? "bg-indigo-100 text-indigo-700" : "bg-violet-100 text-violet-700";
+  const isPrim = kind === "staff_premium";
+  const Icon = kind === "corporate" ? Building : isPrim ? Gift : User;
+  const tone =
+    kind === "corporate" ? "bg-indigo-100 text-indigo-700" : isPrim ? "bg-amber-100 text-amber-700" : "bg-violet-100 text-violet-700";
 
   const utils = trpc.useUtils();
   const setPaid = trpc.corporatePurchase.setPaid.useMutation({
@@ -145,9 +177,11 @@ function PartyCard({
               <div className="font-semibold leading-tight">{party.name}</div>
               <div className="text-[11px] text-muted-foreground mt-0.5">
                 Yıllık toplam {fmt(party.year_total)}
-                {party.year_debt > 0.005
-                  ? ` · kalan borç ${fmt(party.year_debt)}`
-                  : " · borç yok"}
+                {isPrim
+                  ? " · prim karşılığı kıyafet"
+                  : party.year_debt > 0.005
+                    ? ` · kalan borç ${fmt(party.year_debt)}`
+                    : " · borç yok"}
               </div>
             </div>
           </div>
@@ -161,6 +195,8 @@ function PartyCard({
             {/* "ödendi" = bu dönemde ödenmemiş alım yok; alım hiç yoksa yanıltmasın (sahibi, 06.11.2026) */}
             {party.month_total <= 0.005 ? (
               <div className="text-[11px] text-muted-foreground">bu dönem alım yok</div>
+            ) : isPrim ? (
+              <div className="text-[11px] text-amber-700 font-medium">prim karşılığı</div>
             ) : party.month_debt > 0.005 ? (
               <div className="text-[11px] text-rose-600 font-medium">
                 borç {fmt(party.month_debt)}
@@ -223,6 +259,12 @@ function PartyCard({
                       ) : null}
                     </td>
                     <td className="py-2 px-3 text-center">
+                      {isPrim ? (
+                        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium border bg-amber-50 text-amber-800 border-amber-200">
+                          <Gift className="h-2.5 w-2.5" />
+                          Prim
+                        </span>
+                      ) : (
                       <button
                         type="button"
                         disabled={setPaid.isPending}
@@ -247,6 +289,7 @@ function PartyCard({
                         )}
                         {e.is_paid ? "Ödendi" : "Borç"}
                       </button>
+                      )}
                     </td>
                     <td className="py-2 px-3 text-right tabular-nums font-medium">
                       {fmt(e.amount)}

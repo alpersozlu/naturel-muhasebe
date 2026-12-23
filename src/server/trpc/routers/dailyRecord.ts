@@ -1,4 +1,5 @@
 import { zBelowVisa, zFloorMessage } from "@/server/services/verification/z-floor";
+import { corporatePurchaseTypeLabel } from "@/lib/zod-schemas/corporate-purchase";
 import { TRPCError } from "@trpc/server";
 import {
   assertPriorDaysLocked,
@@ -717,7 +718,7 @@ export const dailyRecordRouter = router({
           id: `corp-${c.id}`,
           kind: "corporate_purchase",
           amount_try: c.amount_try.toNumber(),
-          note: [c.type === "corporate" ? "Kurumsal" : "Yönetim", c.person_name, c.company_name ? `(${c.company_name})` : null, c.gift_recipient_name ? `hediye: ${c.gift_recipient_name}` : null, c.is_paid ? "ödendi" : "borç"].filter(Boolean).join(" · "),
+          note: [corporatePurchaseTypeLabel(c.type), c.person_name, c.company_name ? `(${c.company_name})` : null, c.gift_recipient_name ? `hediye: ${c.gift_recipient_name}` : null, c.type === "staff_premium" ? "prim karşılığı" : c.is_paid ? "ödendi" : "borç"].filter(Boolean).join(" · "),
           who: null,
           at: c.created_at,
           nebim: nets ? matchCorporateToInvoices({ person_name: c.person_name, company_name: c.company_name, amount_try: c.amount_try.toNumber(), gift_recipient_name: c.gift_recipient_name }, nets) : null,

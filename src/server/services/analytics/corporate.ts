@@ -9,6 +9,10 @@ import type { AnalyticsFilter } from "@/lib/zod-schemas/analytics";
  *   company_name boşsa kişi kendi başına bir grup olur.
  * - Yönetim: kişi bazlı gruplama.
  *
+ * - Personel primi (sahibi, 23.12.2026): ilk ayında çalışana prim kıyafet
+ *   olarak verilir. Kurumsal / yönetim alışverişi DEĞİLDİR: ayrı listelenir,
+ *   üstteki toplam / borç rakamlarına GİRMEZ (borç da olamaz).
+ *
  * Her grup için: bu ayki toplam + yıllık toplam + ödenen + kalan borç.
  * Tek sorguda tüm yılı çeker; ay filtresini JS'te uygular (aylık + yıllık birlikte).
  */
@@ -43,6 +47,10 @@ export type CorporateSummary = {
   month: number;
   companies: CorporateParty[]; // kurumsal (şirket bazlı)
   management: CorporateParty[]; // yönetim (kişi bazlı)
+  /** Personel primi — kıyafetle ödenen prim (kişi bazlı); aşağıdaki toplamlara girmez. */
+  staff_premium: CorporateParty[];
+  staff_premium_month_total: number;
+  staff_premium_year_total: number;
   // Seçili ay KPI
   month_total: number;
   month_paid: number;
@@ -64,7 +72,7 @@ const MONTH_LABELS = [
 
 type Row = {
   id: string;
-  type: "corporate" | "management";
+  type: "corporate" | "management" | "staff_premium";
   company_name: string | null;
   person_name: string;
   gift_recipient_name: string | null;
@@ -175,9 +183,14 @@ export async function corporateSummary(
   const corpGroups = new Map<string, Row[]>();
   // Yönetim → kişi adıyla grupla
   const mgmtGroups = new Map<string, Row[]>();
+  // Personel primi → kişi adıyla grupla
+  const primGroups = new Map<string, Row[]>();
 
   for (const r of rows) {
-    if (r.type === "corporate") {
+    if (r.type === "staff_premium") {
+      const key = r.person_name.toLocaleLowerCase("tr");
+      (primGroups.get(key) ?? primGroups.set(key, []).get(key)!).push(r);
+    } else if (r.type === "corporate") {
       const key = (r.company_name?.trim() || r.person_name).toLocaleLowerCase("tr");
       (corpGroups.get(key) ?? corpGroups.set(key, []).get(key)!).push(r);
     } else {
@@ -198,10 +211,24 @@ export async function corporateSummary(
     })
     .sort((a, b) => b.year_total - a.year_total);
 
-  // KPI toplamları
+  const staff_premium = Array.from(primGroups.values())
+    .map((grp) => {
+      const p = buildParty(grp[0].person_name, grp);
+      p.people = undefined;
+      return p;
+    })
+    .sort((a, b) => b.year_total - a.year_total);
+
+  // KPI toplamları — personel primi alışveriş borcu / kurumsal satış değildir, ayrı tutulur.
   let month_total = 0, month_paid = 0, month_debt = 0, year_total = 0, year_debt = 0, entry_count = 0;
+  let staff_premium_month_total = 0, staff_premium_year_total = 0;
   for (const r of rows) {
     const amt = num(r.amount_try);
+    if (r.type === "staff_premium") {
+      staff_premium_year_total += amt;
+      if (r.inMonth) staff_premium_month_total += amt;
+      continue;
+    }
     year_total += amt;
     if (!r.is_paid) year_debt += amt;
     if (r.inMonth) {
@@ -218,6 +245,9 @@ export async function corporateSummary(
     month: filter.month,
     companies,
     management,
+    staff_premium,
+    staff_premium_month_total,
+    staff_premium_year_total,
     month_total,
     month_paid,
     month_debt,

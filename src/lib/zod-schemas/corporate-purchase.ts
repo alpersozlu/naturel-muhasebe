@@ -5,7 +5,27 @@ const dateOnly = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih YYYY-MM-DD formatında olmalı");
 
-export const CORPORATE_PURCHASE_TYPES = ["corporate", "management"] as const;
+export const CORPORATE_PURCHASE_TYPES = ["corporate", "management", "staff_premium"] as const;
+export type CorporatePurchaseTypeKey = (typeof CORPORATE_PURCHASE_TYPES)[number];
+
+/**
+ * PERSONEL PRİMİ (sahibi, 23.12.2026): ilk ayında çalışana prim nakit değil
+ * kıyafet olarak verilir — "alışveriş primi". Kurumsal / yönetim alışverişi
+ * DEĞİLDİR ve borç değildir (hep "ödendi"). Kasa hesabında aynı davranır:
+ * para girmez, satış sayılır. Yalnız yönetici girer.
+ */
+export const STAFF_PREMIUM_TYPE = "staff_premium" as const;
+
+export const CORPORATE_PURCHASE_TYPE_LABELS: Record<CorporatePurchaseTypeKey, string> = {
+  corporate: "Kurumsal",
+  management: "Yönetim",
+  staff_premium: "Personel primi",
+};
+
+/** Türün ekranda görünen adı; tanınmayan değer için "Yönetim" (eski davranış). */
+export function corporatePurchaseTypeLabel(type: string): string {
+  return CORPORATE_PURCHASE_TYPE_LABELS[type as CorporatePurchaseTypeKey] ?? "Yönetim";
+}
 
 // Zod 4 NOT: `z.union([z.string(), z.null(), z.undefined()])` bir alanı
 // optional YAPMAZ (key zorunlu kalır → "nonoptional / Invalid input"). Opsiyonel
@@ -68,6 +88,11 @@ export const corporatePurchaseIdSchema = z.object({ id: z.string().uuid() });
 export const corporatePurchaseSetPaidSchema = z.object({
   id: z.string().uuid(),
   is_paid: z.boolean(),
+});
+
+export const corporatePurchaseSetTypeSchema = z.object({
+  id: z.string().uuid(),
+  type: z.enum(CORPORATE_PURCHASE_TYPES),
 });
 
 export const corporatePurchaseSetGiftRecipientSchema = z.object({

@@ -763,6 +763,7 @@ model CashAdvance {
 enum CorporatePurchaseType {
   corporate // Kurumsal (anlaşmalı şirket — Kaner, Tip-İş...)
   management // Yönetim (yönetici/kişi)
+  staff_premium // Personel primi — ilk ayında çalışana prim kıyafet olarak verilir (sahibi, 23.12.2026)
 }
 
 model CorporatePurchase {

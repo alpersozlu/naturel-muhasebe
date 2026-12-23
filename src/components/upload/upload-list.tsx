@@ -1,5 +1,6 @@
 "use client";
 
+import { corporatePurchaseTypeLabel } from "@/lib/zod-schemas/corporate-purchase";
 import { useEffect, useState } from "react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
@@ -1302,7 +1303,7 @@ function getHeroAmount(
     const c = upload.corporate_purchase;
     return {
       value: num(c.amount),
-      unit: `${c.currency ?? "TRY"} · ${c.type === "management" ? "Yönetim" : "Kurumsal"} alışveriş`,
+      unit: `${c.currency ?? "TRY"} · ${c.type === "staff_premium" ? "Personel primi (alışveriş)" : `${corporatePurchaseTypeLabel(c.type)} alışveriş`}`,
     };
   }
   return null;
@@ -1352,9 +1353,9 @@ function ParsedFields({
     return (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 w-full">
         <MiniField label="Kim aldı" value={c.person_name} />
-        <MiniField label="Şirket" value={c.company_name ?? (c.type === "management" ? "Yönetim" : "—")} />
+        <MiniField label="Şirket" value={c.company_name ?? (c.type === "corporate" ? "—" : corporatePurchaseTypeLabel(c.type))} />
         <MiniField label="Tutar" value={`${TRY_FMT.format(num(c.amount))} ${c.currency ?? "TRY"}`} />
-        <MiniField label="Ödeme" value={c.is_paid ? "Ödendi" : "Borç (ödenmedi)"} />
+        <MiniField label="Ödeme" value={c.type === "staff_premium" ? "Prim karşılığı" : c.is_paid ? "Ödendi" : "Borç (ödenmedi)"} />
       </div>
     );
   }
