@@ -207,7 +207,6 @@ export const analyticsRouter = router({
             z_over_visa_ratio: 0,
             z_over_sales_ratio: 0,
             by_store: [],
-            monthly_trend: [],
             stores_passed: 0,
             stores_below_visa: 0,
             stores_above_sales: 0,

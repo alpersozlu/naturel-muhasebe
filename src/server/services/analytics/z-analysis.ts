@@ -73,15 +73,6 @@ export type ZAnalysisSummary = {
   z_over_sales_ratio: number; // 0+
   // Per-store cari ay
   by_store: StoreMonthZ[];
-  // 12 aylık trend — sadece toplam (mağaza ayrımı yok, hero için)
-  monthly_trend: Array<{
-    month_key: string;
-    label: string;
-    z_report: number;
-    manual_invoice: number;
-    combined: number;
-    visa: number;
-  }>;
   // Compliance özeti
   stores_passed: number;
   stores_below_visa: number;
@@ -93,19 +84,10 @@ function num(v: { toNumber: () => number } | null | undefined): number {
   return v ? v.toNumber() : 0;
 }
 
-const MONTH_LABELS = [
-  "Oca", "Şub", "Mar", "Nis", "May", "Haz",
-  "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
-];
 const MONTH_FULL = [
   "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
   "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
 ];
-
-const monthKey = (d: Date) =>
-  `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-const ymKey = (y: number, m: number) =>
-  `${y}-${String(m).padStart(2, "0")}`;
 
 /**
  * Same rule as the lock gate (verification/z-floor.ts): the hard floor is
@@ -137,9 +119,6 @@ export async function zAnalysisSummary(
 ): Promise<ZAnalysisSummary> {
   const currentStart = new Date(Date.UTC(filter.year, filter.month - 1, 1));
   const currentEnd = new Date(Date.UTC(filter.year, filter.month, 1));
-  // 12 aylık trend penceresi
-  const extStart = new Date(Date.UTC(filter.year, filter.month - 12, 1));
-
   // Store scope
   let storeIds: string[] | undefined = filter.store_id ? [filter.store_id] : undefined;
   if (!storeIds && filter.brand_id) {
@@ -162,10 +141,11 @@ export async function zAnalysisSummary(
         select: { id: true, name: true, brand: { select: { name: true } } },
       });
 
-  // 12 aylık veri — Z, ManualInvoice, PosSlip, StoreSummary
+  // Seçili ayın verisi — Z, ManualInvoice, PosSlip, StoreSummary.
+  // (12 aylık trend grafiği 24.12.2026'da kaldırıldı; eskiden 12 ay çekiliyordu.)
   const records = await prisma.dailyRecord.findMany({
     where: {
-      date: { gte: extStart, lt: currentEnd },
+      date: { gte: currentStart, lt: currentEnd },
       ...storeScope,
     },
     include: {
@@ -199,11 +179,6 @@ export async function zAnalysisSummary(
     cash: number;
     sales: number | null;
   };
-  // monthlyAll: tüm mağazalar birleşik aylık seri (trend için)
-  const monthlyAll: Record<
-    string,
-    { z_report: number; manual_invoice: number; visa: number }
-  > = {};
   // currentMonthByStore: cari ay mağaza bazlı, gün detaylı
   const currentMonthByStore: Record<
     string,
@@ -219,17 +194,11 @@ export async function zAnalysisSummary(
   > = {};
 
   for (const dr of records) {
-    const mk = monthKey(dr.date);
     const z_report = dr.z_reports.reduce((s, z) => s + num(z.net_sales_try), 0);
     const manual = dr.manual_invoices.reduce((s, m) => s + num(m.amount_try), 0);
     const visa = dr.pos_slips
       .filter((p) => p.upload.status === "parsed" || p.upload.status === "confirmed")
       .reduce((s, p) => s + num(p.net_amount_try), 0);
-
-    monthlyAll[mk] ??= { z_report: 0, manual_invoice: 0, visa: 0 };
-    monthlyAll[mk].z_report += z_report;
-    monthlyAll[mk].manual_invoice += manual;
-    monthlyAll[mk].visa += visa;
 
     // Cari ay verisi
     if (dr.date >= currentStart && dr.date < currentEnd) {
@@ -364,24 +333,6 @@ export async function zAnalysisSummary(
   const z_over_visa_ratio = total_visa > 0 ? total_combined / total_visa : 0;
   const z_over_sales_ratio = total_sales > 0 ? total_combined / total_sales : 0;
 
-  // 12 aylık trend
-  const monthly_trend: ZAnalysisSummary["monthly_trend"] = [];
-  for (let offset = 11; offset >= 0; offset--) {
-    const d = new Date(Date.UTC(filter.year, filter.month - 1 - offset, 1));
-    const y = d.getUTCFullYear();
-    const m = d.getUTCMonth() + 1;
-    const key = ymKey(y, m);
-    const bucket = monthlyAll[key] ?? { z_report: 0, manual_invoice: 0, visa: 0 };
-    monthly_trend.push({
-      month_key: key,
-      label: MONTH_LABELS[m - 1]!,
-      z_report: bucket.z_report,
-      manual_invoice: bucket.manual_invoice,
-      combined: bucket.z_report + bucket.manual_invoice,
-      visa: bucket.visa,
-    });
-  }
-
   // Compliance özeti
   const stores_passed = by_store.filter((s) => s.compliance === "passed").length;
   const stores_below_visa = by_store.filter((s) => s.compliance === "below_visa").length;
@@ -401,7 +352,6 @@ export async function zAnalysisSummary(
     z_over_visa_ratio,
     z_over_sales_ratio,
     by_store,
-    monthly_trend,
     stores_passed,
     stores_below_visa,
     stores_above_sales,

@@ -2,15 +2,12 @@
 
 import { useState } from "react";
 import {
-  Area,
   XAxis,
   YAxis,
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
   Legend,
-  Line,
-  ComposedChart,
   BarChart,
   Bar,
   Cell,
@@ -49,7 +46,6 @@ const fmtShort = (n: number) => {
 
 const Z_COLOR = "#0EA5E9"; // sky-500 (Z raporu)
 const INVOICE_COLOR = "#A855F7"; // purple-500 (el faturası)
-const VISA_COLOR = "#94A3B8"; // slate-400 (visa referansı)
 
 type Store = {
   store_id: string;
@@ -113,7 +109,6 @@ export function ZAnalysisBlock({
     <div className="space-y-4">
       <HeroCard data={data} />
       <StoreTable stores={data.by_store} />
-      <MonthlyTrendCard data={data} />
       <CompositionCard stores={data.by_store} />
     </div>
   );
@@ -610,83 +605,6 @@ function ComplianceMini({ c }: { c: Store["days"][number]["compliance"] }) {
   if (c === "above_sales")
     return <span className="text-amber-700 text-[10px] font-medium">SATIŞ ÜSTÜ</span>;
   return <span className="text-muted-foreground/70 text-[10px]">—</span>;
-}
-
-// ───── Monthly Trend ─────
-function MonthlyTrendCard({ data }: { data: ZData }) {
-  const series = data.monthly_trend.map((m) => ({
-    label: m.label,
-    z_report: m.z_report,
-    manual_invoice: m.manual_invoice,
-    combined: m.combined,
-    visa: m.visa,
-  }));
-  return (
-    <Card className="animate-fade-in">
-      <CardContent className="p-5 lg:p-6">
-        <div className="font-semibold flex items-center gap-2 mb-1">
-          <ScrollText className="h-4 w-4 text-sky-600" />
-          Aylık Trend — Son 12 Ay
-        </div>
-        <div className="text-xs text-muted-foreground mb-4">
-          Toplam Z (Z Raporu + El Faturası) ve Visa karşılaştırması
-        </div>
-        <ResponsiveContainer width="100%" height={260}>
-          <ComposedChart data={series} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-            <defs>
-              <linearGradient id="zArea" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={Z_COLOR} stopOpacity={0.25} />
-                <stop offset="100%" stopColor={Z_COLOR} stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-            <XAxis dataKey="label" fontSize={11} tickLine={false} axisLine={false} interval={0} />
-            <YAxis
-              fontSize={11}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={(v) => `${TRY0.format(v / 1000)}K`}
-              width={48}
-            />
-            <Tooltip
-              formatter={(v, name) => {
-                if (name === "combined") return [`${fmt(Number(v))} ₺`, "Toplam Z"];
-                if (name === "z_report") return [`${fmt(Number(v))} ₺`, "Z Raporu"];
-                if (name === "manual_invoice")
-                  return [`${fmt(Number(v))} ₺`, "El Faturası"];
-                if (name === "visa") return [`${fmt(Number(v))} ₺`, "Visa"];
-                return [v, name];
-              }}
-              contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e2e8f0" }}
-            />
-            <Legend
-              wrapperStyle={{ fontSize: 11, paddingTop: 4 }}
-              formatter={(name) => {
-                if (name === "combined") return "Toplam Z";
-                if (name === "visa") return "Visa (alt sınır)";
-                return String(name);
-              }}
-            />
-            <Area
-              type="monotone"
-              dataKey="combined"
-              stroke={Z_COLOR}
-              strokeWidth={2.5}
-              fill="url(#zArea)"
-            />
-            <Line
-              type="monotone"
-              dataKey="visa"
-              stroke={VISA_COLOR}
-              strokeWidth={2}
-              strokeDasharray="5 5"
-              dot={false}
-            />
-          </ComposedChart>
-        </ResponsiveContainer>
-      </CardContent>
-    </Card>
-  );
 }
 
 // ───── Z Raporu vs El Faturası Composition ─────
