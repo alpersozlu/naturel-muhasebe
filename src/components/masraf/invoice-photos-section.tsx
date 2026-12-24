@@ -1,5 +1,6 @@
 "use client";
 
+import { photoAwaitsReading, photoStatusKey } from "@/lib/masraf/photo-status";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -218,7 +219,8 @@ export function InvoicePhotosSection({ year, month }: { year: number; month: num
   const shown = useMemo(() => {
     if (filter === "company") return items.filter((i) => i.classification === "company");
     if (filter === "store") return items.filter((i) => i.classification === "store");
-    if (filter === "review") return items.filter((i) => i.ocr_status !== "done" || i.needs_review || i.classification === "duplicate");
+    if (filter === "review")
+      return items.filter((i) => (i.ocr_status !== "done" && i.classification !== "excluded") || i.needs_review || i.classification === "duplicate");
     return items;
   }, [items, filter]);
   // Arama + sıralama (sahibi, 19.11.2026). Arama satıcı, açıklama, belge no,
@@ -373,7 +375,7 @@ export function InvoicePhotosSection({ year, month }: { year: number; month: num
                   </tr>
                 ) : null}
                 {listed.map((it) => {
-                  const meta = CLASS_META[it.ocr_status === "done" ? it.classification : it.ocr_status === "failed" ? "excluded" : "pending"] ?? CLASS_META.pending;
+                  const meta = CLASS_META[photoStatusKey(it.ocr_status, it.classification)] ?? CLASS_META.pending;
                   const failed = it.ocr_status === "failed";
                   const warn = it.needs_review && it.ocr_status === "done";
                   return (
@@ -432,7 +434,7 @@ export function InvoicePhotosSection({ year, month }: { year: number; month: num
                         <Button variant="ghost" size="icon" className="h-7 w-7" title="Düzelt (satıcı / tarih / tutar / ay)" onClick={() => setEditing(it.id)}>
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
-                        {failed || (it.ocr_status === "pending" && !busy) ? (
+                        {failed || (photoAwaitsReading(it.ocr_status, it.classification) && !busy) ? (
                           <Button variant="ghost" size="icon" className="h-7 w-7" title={failed ? "Yeniden oku" : "Oku (yükleme yarıda kalmış)"} disabled={retry.isPending} onClick={() => retry.mutate({ id: it.id })}>
                             <RefreshCw className="h-3.5 w-3.5" />
                           </Button>

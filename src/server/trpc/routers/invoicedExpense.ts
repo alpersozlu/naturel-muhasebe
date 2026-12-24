@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { photoAwaitsReading } from "@/lib/masraf/photo-status";
 import type { Currency } from "@prisma/client";
 import { router, adminProcedure } from "../trpc";
 import { withAudit } from "../middleware/audit";
@@ -340,7 +341,7 @@ export const invoicedExpenseRouter = router({
       items: list,
       summary: {
         total: list.length,
-        pending: list.filter((x) => x.ocr_status === "pending").length,
+        pending: list.filter((x) => photoAwaitsReading(x.ocr_status, x.classification)).length,
         failed: list.filter((x) => x.ocr_status === "failed").length,
         company: list.filter((x) => x.classification === "company").length,
         company_total: sum((x) => x.classification === "company" && x.category !== "KIRA"),
