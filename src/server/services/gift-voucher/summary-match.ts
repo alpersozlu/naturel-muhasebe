@@ -45,6 +45,32 @@ export function giftVoucherCheckWaived(storeId: string, from: string, to: string
   return WAIVED.some((w) => w.store_id === storeId && w.from <= to && w.to >= from);
 }
 
+/**
+ * ÖZETE YANSIMAYAN BARKODLU ÇEKLER (sahibi, 24.12.2026): "Nebim'de hata oldu
+ * diye bunu manuel girdim, bizim sistemde problem yaratmasın."
+ *
+ * Çek gerçek ve Mavi fişi doğru, ama Nebim kasada çek olarak kabul etmedi
+ * (Çifte Ek düşen fişte çek tipi fişin tamamında çıkmıyor). Sahibi tutarı fişe
+ * "Yönetim Özel talebi" indirimiyle elle işledi. Böyle bir çek Nebim özetindeki
+ * "Hediye Çeki" satırında YOKTUR; karşılaştırmaya girerse o gün "fazla
+ * okutulmuş" uyarısı verir ve denetim listesine düşer. Bu yüzden okutulan
+ * toplamdan düşülür, ayrı söylenir. Çekin Mavi fişi, kademe ve süre kontrolü
+ * aynen yapılır; günün öbür çekleri özetle karşılaştırılmaya devam eder.
+ *
+ * Yeni kayıt ancak sahibi söylerse eklenir; önce Nebim fişinde tutarın elle
+ * indirim olarak işlendiği doğrulanır (kampanyada "HEDIYE CEKI KULLANIMI" yok).
+ */
+const OFF_SUMMARY: { barcode: string; nebim_invoice: string }[] = [
+  // DERIMOD LEFKOSA 24.12.2026 — 500,00 ₺; yönetim notu "500tl hediye ceki".
+  { barcode: "2900528157058", nebim_invoice: "1-R-7-99121" },
+];
+const OFF_SUMMARY_BARCODES = OFF_SUMMARY.map((o) => o.barcode);
+
+/** Çek Nebim'e elle indirim olarak işlendi mi (özette görünmez). */
+export function giftVoucherOffSummary(barcode: string | null | undefined): boolean {
+  return !!barcode && OFF_SUMMARY_BARCODES.includes(barcode);
+}
+
 export type GiftVoucherMatchState =
   /** Özetteki tutar okutulan çeklerle birebir aynı. */
   | "match"
@@ -68,6 +94,9 @@ export type GiftVoucherMatch = {
   /** Barkodsuz eski çekler: özete yansımaz, karşılaştırmaya girmez; yalnız bilgi. */
   manual_total: number;
   manual_count: number;
+  /** Nebim'e elle indirim olarak işlenen barkodlu çekler: özette yoktur, karşılaştırmaya girmez; yalnız bilgi. */
+  off_summary_total: number;
+  off_summary_count: number;
   /** Mağaza özetindeki "Hediye Çeki" tutarı; okunamadıysa null. */
   summary_total: number | null;
   /** summary_total − scanned_total */
@@ -165,12 +194,25 @@ export async function giftVoucherSummaryMatch(
     const g = groups.find((x) => x.is_manual === manual);
     return { total: Math.round(num(g?._sum.amount) * 100) / 100, count: g?._count ?? 0 };
   };
-  const scanned_total = part(false).total;
+  // Nebim'e elle işlenen çekler özette yoktur — okutulan toplamdan düşülür.
+  const off = await prisma.giftVoucherClaim.findMany({
+    where: {
+      used_store_id: storeId,
+      used_date: { gte: day(from), lte: day(to) },
+      is_manual: false,
+      barcode: { in: OFF_SUMMARY_BARCODES },
+    },
+    select: { amount: true },
+  });
+  const off_summary_total = Math.round(off.reduce((s, c) => s + num(c.amount), 0) * 100) / 100;
+  const scanned_total = Math.round((part(false).total - off_summary_total) * 100) / 100;
   const base = {
     scanned_total,
-    scanned_count: part(false).count,
+    scanned_count: part(false).count - off.length,
     manual_total: part(true).total,
     manual_count: part(true).count,
+    off_summary_total,
+    off_summary_count: off.length,
     from,
     to,
     merged: from !== to,
@@ -249,15 +291,16 @@ export async function giftVoucherAudit(
   }
   const claims = await prisma.giftVoucherClaim.findMany({
     where: { used_store_id: { in: ids }, used_date: { gte: day(lo), lte: day(hi) } },
-    select: { used_store_id: true, used_date: true, amount: true, is_manual: true },
+    select: { used_store_id: true, used_date: true, amount: true, is_manual: true, barcode: true },
   });
   // Yalnız BARKODLU çekler özetle karşılaştırılır; barkodsuzlar ayrı sayılır.
   const byDay = new Map<string, { total: number; count: number }>();
   const manualByDay = new Map<string, { total: number; count: number }>();
+  const offByDay = new Map<string, { total: number; count: number }>();
   for (const c of claims) {
     if (!c.used_store_id || !c.used_date) continue;
     const k = `${c.used_store_id}|${iso(c.used_date)}`;
-    const map = c.is_manual ? manualByDay : byDay;
+    const map = c.is_manual ? manualByDay : giftVoucherOffSummary(c.barcode) ? offByDay : byDay;
     const cur = map.get(k) ?? { total: 0, count: 0 };
     map.set(k, { total: cur.total + num(c.amount), count: cur.count + 1 });
   }
@@ -282,6 +325,8 @@ export async function giftVoucherAudit(
     let count = 0;
     let manualTotal = 0;
     let manualCount = 0;
+    let offTotal = 0;
+    let offCount = 0;
     for (const d of days(from, to)) {
       covered.add(`${storeId}|${d}`);
       const hit = byDay.get(`${storeId}|${d}`);
@@ -293,6 +338,11 @@ export async function giftVoucherAudit(
       if (man) {
         manualTotal += man.total;
         manualCount += man.count;
+      }
+      const offHit = offByDay.get(`${storeId}|${d}`);
+      if (offHit) {
+        offTotal += offHit.total;
+        offCount += offHit.count;
       }
     }
     if (giftVoucherCheckWaived(storeId, from, to)) continue;
@@ -315,6 +365,8 @@ export async function giftVoucherAudit(
         scanned_count: count,
         manual_total: Math.round(manualTotal * 100) / 100,
         manual_count: manualCount,
+        off_summary_total: Math.round(offTotal * 100) / 100,
+        off_summary_count: offCount,
         from,
         to,
         merged: from !== to,
@@ -336,6 +388,8 @@ export async function giftVoucherAudit(
       scanned_count: v.count,
       manual_total: Math.round((manualByDay.get(k)?.total ?? 0) * 100) / 100,
       manual_count: manualByDay.get(k)?.count ?? 0,
+      off_summary_total: Math.round((offByDay.get(k)?.total ?? 0) * 100) / 100,
+      off_summary_count: offByDay.get(k)?.count ?? 0,
       summary_total: null,
       diff: 0,
       state: "no_summary",

@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { giftVoucherCheckWaived, giftVoucherLockBlocker, giftVoucherSummaryMatch } from "@/server/services/gift-voucher/summary-match";
+import {
+  giftVoucherCheckWaived,
+  giftVoucherLockBlocker,
+  giftVoucherOffSummary,
+  giftVoucherSummaryMatch,
+} from "@/server/services/gift-voucher/summary-match";
 
 const LEFKOSA = "58d1f3b2-e057-4b3e-9a06-0de8474b20b0";
 const OTHER = "11111111-1111-4111-8111-111111111111";
 
-/** Yalnız bu servisin kullandığı iki sorguyu taklit eden istemci. */
-function fakePrisma(opts: { used: number | null; barcoded: number; manual: number }) {
+/**
+ * Yalnız bu servisin kullandığı sorguları taklit eden istemci. `off`: Nebim'e
+ * elle işlenen barkodlu çeklerin tutarı — `barcoded` toplamının İÇİNDEDİR.
+ */
+function fakePrisma(opts: { used: number | null; barcoded: number; manual: number; off?: number }) {
   return {
     storeSummary: {
       findFirst: async () =>
@@ -17,6 +25,7 @@ function fakePrisma(opts: { used: number | null; barcoded: number; manual: numbe
           { is_manual: false, _sum: { amount: { toNumber: () => opts.barcoded } }, _count: opts.barcoded > 0 ? 1 : 0 },
           { is_manual: true, _sum: { amount: { toNumber: () => opts.manual } }, _count: opts.manual > 0 ? 1 : 0 },
         ].filter((g) => g._count > 0),
+      findMany: async () => (opts.off ? [{ amount: { toNumber: () => opts.off } }] : []),
     },
   } as never;
 }
@@ -78,5 +87,41 @@ describe("hediye çeki ↔ mağaza özeti (sahibi, 02.12.2026)", () => {
     ];
     expect(free.map((m) => m.state)).toEqual(["match", "no_row", "extra", "no_summary", "waived"]);
     expect(free.map(giftVoucherLockBlocker)).toEqual([null, null, null, null, null]);
+  });
+
+  describe("Nebim'e elle işlenen çek özete yansımaz (sahibi, 24.12.2026)", () => {
+    it("listede yalnız sahibinin söylediği çek var", () => {
+      expect(giftVoucherOffSummary("2900528157058")).toBe(true);
+      expect(giftVoucherOffSummary("2900528157059")).toBe(false);
+      expect(giftVoucherOffSummary(null)).toBe(false);
+    });
+
+    it("özet 2.250 + okutulan 2.750 (500'ü elle işlenen) → tutuyor, 500 ayrı gösterilir", async () => {
+      const m = await giftVoucherSummaryMatch(fakePrisma({ used: 2250, barcoded: 2750, manual: 0, off: 500 }), LEFKOSA, "2026-12-24");
+      expect(m.state).toBe("match");
+      expect(m.scanned_total).toBe(2250);
+      expect(m.off_summary_total).toBe(500);
+      expect(m.off_summary_count).toBe(1);
+      expect(m.diff).toBe(0);
+    });
+
+    it("günün öbür çekleri denetlenmeye devam eder: biri okutulmadıysa mağaza kilitleyemez", async () => {
+      const m = await giftVoucherSummaryMatch(fakePrisma({ used: 2250, barcoded: 2000, manual: 0, off: 500 }), LEFKOSA, "2026-12-24");
+      expect(m.state).toBe("missing");
+      expect(m.diff).toBe(750);
+      expect(giftVoucherLockBlocker(m)).toContain("750,00 ₺ okutulmamış");
+    });
+
+    it("özette satır yok + yalnız elle işlenen çek → uyuşmazlık değil", async () => {
+      const m = await giftVoucherSummaryMatch(fakePrisma({ used: 0, barcoded: 500, manual: 0, off: 500 }), LEFKOSA, "2026-12-24");
+      expect(m.state).toBe("no_row");
+      expect(m.off_summary_total).toBe(500);
+    });
+
+    it("elle işlenen çek yokken eski davranış aynı: 500 fazla okutma uyarı verir", async () => {
+      const m = await giftVoucherSummaryMatch(fakePrisma({ used: 2250, barcoded: 2750, manual: 0 }), LEFKOSA, "2026-12-24");
+      expect(m.state).toBe("extra");
+      expect(m.off_summary_total).toBe(0);
+    });
   });
 });

@@ -72,6 +72,11 @@ function SummaryMatch({ m }: { m: Match }) {
     m.manual_count > 0 && m.state !== "waived"
       ? ` Ayrıca ${m.manual_count} barkodsuz eski çek (${money(m.manual_total)} ₺) var; özete yansımaz, yalnız Mavi fişi, kademe ve süre kontrolünden geçer.`
       : "";
+  // Nebim'e elle indirim olarak işlenen çek de özete yansımaz (sahibi, 24.12.2026).
+  const offSummary =
+    m.off_summary_count > 0 && m.state !== "waived"
+      ? ` Ayrıca ${m.off_summary_count} çek (${money(m.off_summary_total)} ₺) Nebim'e yönetici tarafından elle işlendi; özette görünmez, karşılaştırmaya girmez.`
+      : "";
 
   return (
     <div className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${line.tone}`}>
@@ -79,6 +84,7 @@ function SummaryMatch({ m }: { m: Match }) {
       <span className="leading-relaxed">
         {line.text}
         {manual}
+        {offSummary}
       </span>
     </div>
   );
