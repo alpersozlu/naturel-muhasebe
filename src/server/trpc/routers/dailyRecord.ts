@@ -1,4 +1,4 @@
-import { zBelowVisa, zFloorMessage } from "@/server/services/verification/z-floor";
+import { zBelowVisa, zEqualMessage, zFloorMessage, zSalesMismatch } from "@/server/services/verification/z-floor";
 import { corporatePurchaseTypeLabel } from "@/lib/zod-schemas/corporate-purchase";
 import { TRPCError } from "@trpc/server";
 import {
@@ -314,6 +314,23 @@ export const dailyRecordRouter = router({
       if (zShort && !isAdmin(ctx.user)) {
         throw new TRPCError({ code: "BAD_REQUEST", message: zFloorMessage(zShort) });
       }
+      // Yıl sonu (25–31 Aralık): Toplam Z günün satışına eşit olmalı. Mağaza
+      // kapatamaz; yönetici, Visa kuralındaki gibi, onayla kapatabilir.
+      if (!zShort && !isAdmin(ctx.user)) {
+        const span = dr.merge_group_id
+          ? await ctx.prisma.dayMergeGroup.findUnique({
+              where: { id: dr.merge_group_id },
+              select: { start_date: true, end_date: true },
+            })
+          : null;
+        const dayIso = dr.date.toISOString().slice(0, 10);
+        const zDiff = zSalesMismatch(
+          result.rows,
+          span?.start_date.toISOString().slice(0, 10) ?? dayIso,
+          span?.end_date.toISOString().slice(0, 10) ?? dayIso
+        );
+        if (zDiff) throw new TRPCError({ code: "BAD_REQUEST", message: zEqualMessage(zDiff) });
+      }
 
       const now = new Date();
       const locked = await ctx.prisma.dailyRecord.update({
@@ -586,6 +603,11 @@ export const dailyRecordRouter = router({
           ? {
               status: verification.status,
               z_floor: zBelowVisa(verification.rows),
+              z_equal: zSalesMismatch(
+                verification.rows,
+                dr.merge_group?.start_date.toISOString().slice(0, 10) ?? dr.date.toISOString().slice(0, 10),
+                dr.merge_group?.end_date.toISOString().slice(0, 10) ?? dr.date.toISOString().slice(0, 10)
+              ),
               expected_total: verification.expected_total,
               actual_total: verification.actual_total,
               difference: verification.difference,

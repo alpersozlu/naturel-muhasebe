@@ -393,8 +393,53 @@ export function ReconciliationPanel({
           </div>
         ) : null}
 
-        {/* Z below Visa — the day cannot be closed until it is fixed. */}
-        {v?.z_floor && !isLocked ? (
+        {/* 25–31 Aralık: Toplam Z = günün satışı. Tutmazsa gün kapatılamaz. */}
+        {v?.z_equal && !isLocked ? (
+          <div className="mt-3 rounded-2xl border-2 border-rose-300 bg-gradient-to-r from-rose-50 to-rose-50/40 p-4 flex items-start gap-3 shadow-sm">
+            <AlertCircle className="h-6 w-6 text-rose-600 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="font-semibold text-sm text-rose-900">
+                Toplam Z satışa eşit değil — gün kapatılamaz
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                <div className="rounded-lg bg-white/80 border border-rose-200 px-3 py-2">
+                  <div className="text-[10px] uppercase tracking-wide text-rose-700/80">Toplam Z</div>
+                  <div className="tabular-nums font-semibold text-rose-900">{TRY_FMT.format(v.z_equal.combined)} ₺</div>
+                </div>
+                <div className="rounded-lg bg-white/80 border border-rose-200 px-3 py-2">
+                  <div className="text-[10px] uppercase tracking-wide text-rose-700/80">Toplam satış</div>
+                  <div className="tabular-nums font-semibold text-rose-900">{TRY_FMT.format(v.z_equal.sales)} ₺</div>
+                </div>
+                <div className="rounded-lg bg-white/80 border border-rose-200 px-3 py-2">
+                  <div className="text-[10px] uppercase tracking-wide text-rose-700/80">{v.z_equal.diff < 0 ? "Eksik" : "Fazla"}</div>
+                  <div className="tabular-nums font-semibold text-rose-700">{TRY_FMT.format(Math.abs(v.z_equal.diff))} ₺</div>
+                </div>
+              </div>
+              {v.z_equal.manual_invoice > 0.005 ? (
+                <div className="text-[11px] text-rose-700/80 mt-1.5">
+                  Toplam Z = Z raporu {TRY_FMT.format(v.z_equal.z_report)} ₺ + El Faturası {TRY_FMT.format(v.z_equal.manual_invoice)} ₺.
+                </div>
+              ) : null}
+              <div className="text-xs text-rose-800 mt-2 leading-relaxed">
+                25–31 Aralık arasında Toplam Z, günün toplam satışına eşit olmalı.{" "}
+                {v.z_equal.diff < 0 ? (
+                  <>
+                    Kalan tutar için Z kesin ya da <span className="font-semibold">El Faturası</span> ekleyin.
+                  </>
+                ) : (
+                  <>
+                    Z raporunu ve El Faturalarını kontrol edin; aynı satış hem Z&apos;de hem El Faturası&apos;nda olabilir.
+                  </>
+                )}{" "}
+                Tutarlar eşitlenince &quot;Günü Kilitle&quot; açılır.
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Z below Visa — the day cannot be closed until it is fixed.
+            Eşitlik uyarısı varken gösterilmez: satışa ulaşan Z, Visa'yı da geçer. */}
+        {v?.z_floor && !v?.z_equal && !isLocked ? (
           <div className="mt-3 rounded-2xl border-2 border-rose-300 bg-gradient-to-r from-rose-50 to-rose-50/40 p-4 flex items-start gap-3 shadow-sm">
             <AlertCircle className="h-6 w-6 text-rose-600 shrink-0" />
             <div className="flex-1 min-w-0">
@@ -581,6 +626,13 @@ export function ReconciliationPanel({
                 type="button"
                 onClick={async () => {
                   const zf = v?.z_floor;
+                  const ze = v?.z_equal;
+                  if (ze && !isAdminUser) {
+                    toast.error(
+                      `Toplam Z satışa eşit değil: ${TRY_FMT.format(Math.abs(ze.diff))} ₺ ${ze.diff < 0 ? "eksik" : "fazla"}. 25–31 Aralık'ta eşitlenmeden gün kilitlenemez.`
+                    );
+                    return;
+                  }
                   if (zf && !isAdminUser) {
                     toast.error(
                       `Z Visa'nın altında: ${TRY_FMT.format(zf.shortfall)} ₺ eksik. Farkı El Faturası ile tamamlayın, sonra kilitleyin.`
@@ -589,7 +641,7 @@ export function ReconciliationPanel({
                   }
                   // Optimum payı düşükse kapatmadan önce uyar (sahibi, 29.10.2026) — engel değil.
                   const op = data.optimum;
-                  if (!zf && op && op.status === "low") {
+                  if (!zf && !ze && op && op.status === "low") {
                     const goOn = await confirmDialog({
                       title: `Optimum payı düşük (${fmtShare(op.share)}) — yine de kilitlensin mi?`,
                       description: `Optimum cihazı (Yapı Kredi + Koopbank) ${TRY_FMT.format(op.optimum)} ₺, diğer bankalar ${TRY_FMT.format(op.other)} ₺. Kural: Optimum gün sonu toplamı diğer bankaların toplamını geçmeli; kartla ödemelerde önce Optimum cihazını kullanın. Günü yine de kapatabilirsiniz, yönetici bu günü işaretli görür.`,
@@ -600,7 +652,14 @@ export function ReconciliationPanel({
                   }
                   if (
                     await confirmDialog(
-                      zf
+                      ze
+                        ? {
+                            title: "Toplam Z satışa eşit değil — yine de kilitlensin mi?",
+                            description: `Toplam Z ${TRY_FMT.format(ze.combined)} ₺, toplam satış ${TRY_FMT.format(ze.sales)} ₺ (${TRY_FMT.format(Math.abs(ze.diff))} ₺ ${ze.diff < 0 ? "eksik" : "fazla"}). 25–31 Aralık'ta mağaza bu durumda günü kapatamaz; yönetici olarak siz kapatabilirsiniz.`,
+                            confirmLabel: "Yine de kilitle",
+                            destructive: true,
+                          }
+                        : zf
                         ? {
                             title: "Z Visa'nın altında — yine de kilitlensin mi?",
                             description: `Toplam Z ${TRY_FMT.format(zf.combined)} ₺, Visa ${TRY_FMT.format(zf.visa)} ₺ (${TRY_FMT.format(zf.shortfall)} ₺ eksik). Mağaza bu durumda günü kapatamaz; yönetici olarak siz kapatabilirsiniz.`,
@@ -624,8 +683,14 @@ export function ReconciliationPanel({
                     lockDay.mutate({ id: data.daily_record_id! });
                   }
                 }}
-                title={v?.z_floor && !isAdminUser ? "Z Visa'nın altında — önce farkı El Faturası ile tamamlayın" : undefined}
-                disabled={lockDay.isPending || approve.isPending || (!!v?.z_floor && !isAdminUser)}
+                title={
+                  v?.z_equal && !isAdminUser
+                    ? "Toplam Z satışa eşit değil — 25–31 Aralık'ta eşitlenmeden kilitlenemez"
+                    : v?.z_floor && !isAdminUser
+                      ? "Z Visa'nın altında — önce farkı El Faturası ile tamamlayın"
+                      : undefined
+                }
+                disabled={lockDay.isPending || approve.isPending || ((!!v?.z_floor || !!v?.z_equal) && !isAdminUser)}
                 className="flex items-center justify-center gap-2 rounded-2xl border-2 border-slate-900 text-slate-900 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed font-semibold px-5 py-3 transition-colors"
               >
                 {lockDay.isPending ? (
@@ -942,6 +1007,14 @@ type ReconData = {
       pos_total: number;
       summary_card: number;
       shortfall: number;
+    } | null;
+    /** 25–31 Aralık: Toplam Z günün satışına eşit değil (kilidi engeller). diff: eksi = eksik, artı = fazla. */
+    z_equal?: {
+      combined: number;
+      z_report: number;
+      manual_invoice: number;
+      sales: number;
+      diff: number;
     } | null;
     expected_total: number;
     actual_total: number;
