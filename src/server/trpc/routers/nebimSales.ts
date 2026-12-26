@@ -21,6 +21,7 @@ import {
   buildStoreMovement,
   type StoreMovementSonuc,
 } from "@/server/services/nebim/store-movement";
+import { loadLiveSnapshot } from "@/server/services/nebim/live";
 
 /** Outlet ürün birim fiyatları — bu fiyatlarda indirim yapılmaması normaldir. */
 const OUTLET_PRICES = [1499.99, 1999.99, 2499.99, 2999.99];
@@ -851,6 +852,12 @@ export const nebimSalesRouter = router({
       last_invoice_date: agg._max.invoice_date?.toISOString().slice(0, 10) ?? null,
     };
   }),
+
+  /**
+   * Canlı satış ekranı: üç mağazanın bugünkü satışı, son fişler ve geçen
+   * haftanın aynı günüyle kıyas. Ekran bunu 20 saniyede bir yeniler.
+   */
+  live: adminProcedure.query(({ ctx }) => loadLiveSnapshot(ctx.prisma)),
 
   /**
    * Filtreli, sayfalı (cursor) NEBIM perakende satış listesi + filtre-geneli özet.

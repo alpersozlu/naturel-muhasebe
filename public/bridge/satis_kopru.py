@@ -19,6 +19,8 @@ Kullanim:
   python satis_kopru.py --dry-run       sadece cek, ozet + magaza kodlarini yaz; GONDERME
   python satis_kopru.py --probe-stores  sadece NEBIM'deki magaza kodlarini + sayilari yaz
                                         (store_map dogru mu kontrol etmek icin)
+  python satis_kopru.py --live          CANLI ekran icin dakikalik calisma: yalniz BUGUNUN
+                                        fislerini ceker, degisiklik varsa gonderir
 
 Cikis kodu: basarili 0, herhangi bir hata 1 (Gorev Zamanlayici kirmizi gostersin diye).
 """
@@ -26,6 +28,7 @@ Cikis kodu: basarili 0, herhangi bir hata 1 (Gorev Zamanlayici kirmizi gostersin
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -698,6 +701,148 @@ def post_ingest(cfg: dict, lines: list[dict], since=None, run_id: str = "") -> N
 
 
 # ────────────────────────────────────────────────────────────────────────────
+# CANLI MOD (--live) — canli satis ekrani icin dakikalik calisma
+# ────────────────────────────────────────────────────────────────────────────
+# Saatlik calisma son 3 gunu yeniden gonderir; canli ekran icin bu cok seyrek.
+# --live yalniz BUGUNUN fislerini ceker (kucuk sorgu) ve:
+#   - bir sey degistiyse (yeni fis, iade, odeme) bugunu tam gonderir;
+#   - degismediyse tek satirlik "nabiz" gonderir (ekran koprunun ayakta
+#     oldugunu son aktarim saatinden anlar).
+# Saatlik calismayla AYNI ANDA calismaz (kilit dosyasi): iki calisma ust uste
+# binerse sunucudaki "Nebim'de silinmis" temizligi yeni fisi yanlislikla silebilir.
+LOCK_FILE = "kopru_kilit.lock"
+LOCK_STALE_MINUTES = 50          # yarim kalmis calismanin kilidi bundan sonra yok sayilir
+LIVE_LOG_FILE = "satis_kopru_canli.log"
+LIVE_LOG_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _lock_path() -> str:
+    return os.path.join(HERE, LOCK_FILE)
+
+
+def _lock_is_stale() -> bool:
+    try:
+        age = time.time() - os.path.getmtime(_lock_path())
+        return age > LOCK_STALE_MINUTES * 60
+    except OSError:
+        return True      # dosya yok ya da okunamiyor: engel sayma
+
+
+def _acquire_lock(wait_seconds: int = 0) -> bool:
+    """Kilidi al. Baska calisma surerken wait_seconds kadar bekler. Hicbir hata
+    kopruyu durdurmaz: alinamazsa False doner, cagiran karar verir."""
+    deadline = time.time() + max(0, wait_seconds)
+    while True:
+        try:
+            fd = os.open(_lock_path(), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                os.write(fd, f"{os.getpid()} {datetime.now():%Y-%m-%d %H:%M:%S}".encode("ascii"))
+            finally:
+                os.close(fd)
+            return True
+        except FileExistsError:
+            if _lock_is_stale():
+                try:
+                    os.remove(_lock_path())
+                except OSError:
+                    return False
+                continue
+            if time.time() >= deadline:
+                return False
+            time.sleep(2)
+        except Exception:  # noqa: BLE001 - kilit hatasi kopruyu durdurmasin
+            return False
+
+
+def _release_lock(held: bool) -> None:
+    if not held:
+        return
+    try:
+        os.remove(_lock_path())
+    except OSError:
+        pass
+
+
+def _live_log(msg: str) -> None:
+    """Canli modun kendi kisa gunlugu (dakikada bir calisir; ana log'u sisirmesin)."""
+    try:
+        path = os.path.join(HERE, LIVE_LOG_FILE)
+        try:
+            if os.path.getsize(path) > LIVE_LOG_MAX_BYTES:
+                os.replace(path, path + ".eski")
+        except OSError:
+            pass
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {msg}\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _lines_digest(lines: list[dict]) -> str:
+    raw = json.dumps(lines, sort_keys=True, ensure_ascii=True, default=str)
+    return hashlib.sha1(raw.encode("ascii")).hexdigest()
+
+
+def post_heartbeat(cfg: dict, line: dict) -> None:
+    """Tek satiri yeniden gonderir (run_id YOK: sunucu yalniz yazar, silme yapmaz)."""
+    base = (cfg.get("webapp_url") or "").rstrip("/")
+    token = cfg.get("ingest_token") or ""
+    if not base or not token:
+        raise RuntimeError("config.json'da webapp_url/ingest_token bos.")
+    resp = requests.post(
+        f"{base}/api/ingest/retail-sales",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        json={"company_code": cfg.get("company_code", 1),
+              "currency": cfg.get("currency", "TRY"), "lines": [line]},
+        timeout=30)
+    if not (200 <= resp.status_code < 300):
+        raise RuntimeError(f"Nabiz reddedildi (HTTP {resp.status_code}): {(resp.text or '')[:200]}")
+
+
+def run_live(cfg: dict) -> int:
+    """Dakikalik canli calisma. Cikis kodu: 0 basarili / atlandi, 1 hata."""
+    # Ana log'a yalniz uyari ve hata dussun; dakikalik bilgi satirlari degil.
+    LOG.setLevel(logging.WARNING)
+    held = _acquire_lock(0)
+    if not held:
+        _live_log("ATLANDI: baska bir kopru calismasi suruyor.")
+        return 0
+    try:
+        today = datetime.now().date()
+        conn = connect(cfg)
+        try:
+            rows = fetch_sales(conn, cfg, today)
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        lines = build_lines(rows, cfg)
+        digest = _lines_digest(lines)
+        st = _read_state()
+        unchanged = (st.get("live_day") == today.isoformat() and st.get("live_digest") == digest)
+        if lines and not unchanged:
+            live_cfg = dict(cfg)
+            live_cfg["request_timeout_seconds"] = min(int(cfg.get("request_timeout_seconds", 120)), 45)
+            live_cfg["max_retries"] = 1
+            post_ingest(live_cfg, lines, today, uuid.uuid4().hex)
+            _write_state({"live_day": today.isoformat(), "live_digest": digest,
+                          "live_last_post": datetime.now().strftime("%Y-%m-%dT%H:%M:%S")})
+            fis = len({l["invoice_ref"] for l in lines})
+            _live_log(f"GONDERILDI: {fis} fis, {len(lines)} satir.")
+        elif lines:
+            post_heartbeat(cfg, lines[-1])
+        # Bugun hic fis yoksa gonderecek bir sey yok; sessizce cik.
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        _live_log(f"HATA: {exc}")
+        LOG.error("CANLI calisma basarisiz: %s", exc)
+        return 1
+    finally:
+        _release_lock(held)
+
+
+# ────────────────────────────────────────────────────────────────────────────
 # DRY-RUN / PROBE helpers
 # ────────────────────────────────────────────────────────────────────────────
 
@@ -762,6 +907,8 @@ def main(argv=None) -> int:
     g.add_argument("--probe-stores", action="store_true", help="Sadece magaza kodlarini yaz.")
     p.add_argument("--auto", action="store_true",
                    help="Zamanlanmis (saatlik) calisma: kredi cekleri en fazla 4 saatte bir gider.")
+    p.add_argument("--live", action="store_true",
+                   help="Canli ekran icin dakikalik calisma: yalniz bugunun fisleri.")
     args = p.parse_args(argv)
 
     cfg = load_config(args.config)
@@ -769,6 +916,9 @@ def main(argv=None) -> int:
     if not os.path.isabs(log_path):
         log_path = os.path.join(HERE, log_path)
     setup_logging(log_path)
+
+    if args.live:
+        return run_live(cfg)
 
     LOG.info("=" * 60)
     mode = "probe-stores" if args.probe_stores else ("dry-run" if args.dry_run else "normal")
@@ -786,6 +936,13 @@ def main(argv=None) -> int:
     if not send_vouchers:
         LOG.info("Kredi cekleri bu calismada atlandi (son gonderim %d saatten yeni).",
                  VOUCHER_MIN_INTERVAL_HOURS)
+
+    # Canli (dakikalik) calisma suruyorsa bitmesini bekle; alinamasa da devam et.
+    lock_held = False
+    if not (args.probe_stores or args.dry_run):
+        lock_held = _acquire_lock(90)
+        if not lock_held:
+            LOG.warning("Kilit alinamadi (baska calisma suruyor olabilir) - yine de devam.")
 
     try:
         conn = connect(cfg)
@@ -834,6 +991,8 @@ def main(argv=None) -> int:
         LOG.exception("KOPRU BASARISIZ: %s", exc)
         print(f"KOPRU BASARISIZ: {exc}", file=sys.stderr)
         return 1
+    finally:
+        _release_lock(lock_held)
 
 
 if __name__ == "__main__":

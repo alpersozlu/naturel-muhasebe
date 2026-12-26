@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ListOrdered, BarChart3, ShieldAlert, Users, Printer } from "lucide-react";
+import { ListOrdered, BarChart3, ShieldAlert, Users, Printer, Radio } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { trpc } from "@/lib/trpc";
 import { ExportExcelButton } from "@/components/analytics/export-button";
@@ -16,6 +16,7 @@ import { NebimSuspicious } from "@/components/nebim-sales/nebim-suspicious";
 import { NebimCustomers } from "@/components/nebim-sales/nebim-customers";
 import { NebimHareketOzeti } from "@/components/nebim-sales/nebim-hareket-ozeti";
 import { BridgeFreshness } from "@/components/nebim-sales/bridge-freshness";
+import { NebimLive } from "@/components/nebim-sales/nebim-live";
 
 function defaultSelection(): NebimSalesSelection {
   const now = new Date();
@@ -35,7 +36,7 @@ function defaultSelection(): NebimSalesSelection {
   };
 }
 
-type Tab = "list" | "analiz" | "hareket" | "customers" | "suspicious";
+type Tab = "list" | "analiz" | "hareket" | "customers" | "suspicious" | "live";
 
 const TABS: { key: Tab; label: string; icon: typeof ListOrdered }[] = [
   { key: "list", label: "Liste", icon: ListOrdered },
@@ -43,6 +44,7 @@ const TABS: { key: Tab; label: string; icon: typeof ListOrdered }[] = [
   { key: "hareket", label: "Hareket Özeti", icon: Printer },
   { key: "customers", label: "Müşteriler", icon: Users },
   { key: "suspicious", label: "Şüpheli Satış", icon: ShieldAlert },
+  { key: "live", label: "Canlı", icon: Radio },
 ];
 
 export default function NebimSalesPage() {
@@ -56,17 +58,18 @@ export default function NebimSalesPage() {
         title="Derimod Satışları (NEBIM)"
         description="NEBIM'den otomatik aktarılan perakende satışlar. Mağaza ve tarihe göre filtreleyebilirsin."
       />
-      <BridgeFreshness />
+      {/* Canlı ekran aktarım durumunu kendi başlığında gösterir. */}
+      {tab === "live" ? null : <BridgeFreshness />}
 
       {/* Sekme seçici + Excel'e aktar */}
       <div className="flex items-center justify-between gap-3 mb-4">
-        <div className="inline-flex rounded-xl border border-border bg-muted/40 p-1">
+        <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-border bg-muted/40 p-1">
           {TABS.map(({ key, label, icon: Icon }) => (
             <button
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                 tab === key
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
@@ -100,15 +103,19 @@ export default function NebimSalesPage() {
           görür — pill'ler o sekmelerde gizli.
           Kayıt Tipi yalnız Liste + Analiz sorgusuna, İndirim bandı yalnız Liste
           sorgusuna bağlı; bağlanmadığı sekmelerde kontrol gösterilmez. */}
-      <NebimFilters
-        value={sel}
-        onChange={setSel}
-        hideStore={tab === "analiz" || tab === "list"}
-        hideReturns={tab === "customers" || tab === "suspicious" || tab === "hareket"}
-        hideDiscount={tab !== "list"}
-      />
+      {tab === "live" ? null : (
+        <NebimFilters
+          value={sel}
+          onChange={setSel}
+          hideStore={tab === "analiz" || tab === "list"}
+          hideReturns={tab === "customers" || tab === "suspicious" || tab === "hareket"}
+          hideDiscount={tab !== "list"}
+        />
+      )}
 
-      {tab === "list" ? (
+      {tab === "live" ? (
+        <NebimLive />
+      ) : tab === "list" ? (
         <NebimList filters={sel} onChange={setSel} />
       ) : tab === "analiz" ? (
         <NebimAnaliz filters={sel} onChange={setSel} />
