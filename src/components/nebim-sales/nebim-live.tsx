@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Maximize2, Minimize2 } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Maximize2, Minimize2, Volume2, VolumeX } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@/server/trpc/routers/_app";
 import { trpc } from "@/lib/trpc";
+import { SOUND_TOGGLE_ATTR, useSaleSound } from "./sale-sound";
 
 type Snapshot = inferRouterOutputs<AppRouter>["nebimSales"]["live"];
 type StoreCode = Snapshot["stores"][number]["code"];
@@ -409,6 +410,12 @@ export function NebimLive() {
   const mapRef = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
 
+  // Yeni satışta kasa sesi (düğmeyle açılır).
+  const sound = useSaleSound();
+  const playSound = useRef(sound.play);
+  playSound.current = sound.play;
+  const soundOn = sound.enabled && sound.ready;
+
   // Yeni gelen fişler: bir önceki yenilemede olmayan numaralar.
   const seen = useRef<Set<string> | null>(null);
   const lastTotal = useRef<number | null>(null);
@@ -423,6 +430,8 @@ export function NebimLive() {
       const added = data.recent.filter((r) => !seen.current!.has(r.ref));
       const diff = Math.round((data.total_net - lastTotal.current!) * 100) / 100;
       if (added.length > 0) {
+        // Kasa sesi yalnız gerçek satışta çalar; iade ve düzeltmede susar.
+        if (added.some((r) => !r.is_return && r.net > 0)) playSound.current();
         setFresh(new Set(added.map((r) => r.ref)));
         setPulsing(new Set(added.map((r) => r.store_code).filter((c): c is StoreCode => c != null)));
       }
@@ -494,7 +503,7 @@ export function NebimLive() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <span className={`inline-flex items-center gap-2 text-[clamp(0.75rem,0.9cqw,1.05rem)] ${tone.text}`} role="status">
             <span className="relative flex h-2.5 w-2.5">
               {tone.pulse && !reduced ? <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${tone.dot}`} /> : null}
@@ -502,6 +511,19 @@ export function NebimLive() {
             </span>
             {link.text}
           </span>
+          <button
+            type="button"
+            onClick={() => void sound.toggle()}
+            {...{ [SOUND_TOGGLE_ATTR]: "" }}
+            aria-pressed={soundOn}
+            title={soundOn ? "Yeni satışta kasa sesi çalar" : "Yeni satışta kasa sesi çalsın"}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
+              soundOn ? "border-amber-400/60 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20" : "border-white/15 text-slate-200 hover:bg-white/10"
+            }`}
+          >
+            {soundOn ? <Volume2 className="h-4 w-4" aria-hidden /> : <VolumeX className="h-4 w-4" aria-hidden />}
+            {soundOn ? "Ses açık" : sound.enabled ? "Ses için dokunun" : "Ses kapalı"}
+          </button>
           <button
             type="button"
             onClick={toggleFull}
