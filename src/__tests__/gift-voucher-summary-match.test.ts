@@ -3,6 +3,7 @@ import {
   giftVoucherCheckWaived,
   giftVoucherLockBlocker,
   giftVoucherOffSummary,
+  giftVoucherOverRedeemed,
   giftVoucherSummaryMatch,
 } from "@/server/services/gift-voucher/summary-match";
 
@@ -122,6 +123,43 @@ describe("hediye çeki ↔ mağaza özeti (sahibi, 02.12.2026)", () => {
       const m = await giftVoucherSummaryMatch(fakePrisma({ used: 2250, barcoded: 2750, manual: 0 }), LEFKOSA, "2026-12-24");
       expect(m.state).toBe("extra");
       expect(m.off_summary_total).toBe(0);
+    });
+  });
+
+  describe("kasada kayıtlı çekten yüksek küpür okutuldu (sahibi, 28.12.2026)", () => {
+    it("listede yalnız Derimod Lefkoşa 26.12.2026 var: 250,00", () => {
+      expect(giftVoucherOverRedeemed(LEFKOSA, "2026-12-26", "2026-12-26")).toBe(250);
+      expect(giftVoucherOverRedeemed(LEFKOSA, "2026-12-25", "2026-12-25")).toBe(0);
+      expect(giftVoucherOverRedeemed(LEFKOSA, "2026-12-27", "2026-12-27")).toBe(0);
+      expect(giftVoucherOverRedeemed(OTHER, "2026-12-26", "2026-12-26")).toBe(0);
+      // Birleşik günlerde aralık 26.12'yi içeriyorsa fark sayılır.
+      expect(giftVoucherOverRedeemed(LEFKOSA, "2026-12-25", "2026-12-27")).toBe(250);
+    });
+
+    it("özet 13.000 + okutulan 12.750 → tutuyor, 250 ayrı gösterilir, mağaza kilitleyebilir", async () => {
+      const m = await giftVoucherSummaryMatch(fakePrisma({ used: 13000, barcoded: 12750, manual: 0 }), LEFKOSA, "2026-12-26");
+      expect(m.state).toBe("match");
+      expect(m.summary_total).toBe(13000);
+      expect(m.scanned_total).toBe(12750);
+      expect(m.over_redeemed_total).toBe(250);
+      expect(m.diff).toBe(0);
+      expect(giftVoucherLockBlocker(m)).toBeNull();
+    });
+
+    it("günün öbür çekleri denetlenmeye devam eder: bir 750'lik daha okutulmadıysa engel sürer", async () => {
+      const m = await giftVoucherSummaryMatch(fakePrisma({ used: 13000, barcoded: 12000, manual: 0 }), LEFKOSA, "2026-12-26");
+      expect(m.state).toBe("missing");
+      expect(m.diff).toBe(750);
+      expect(giftVoucherLockBlocker(m)).toContain("750,00 ₺ okutulmamış");
+    });
+
+    it("başka gün ve başka mağaza etkilenmez: 250 eksik yine engeldir", async () => {
+      for (const [store, d] of [[LEFKOSA, "2026-12-27"], [OTHER, "2026-12-26"]] as const) {
+        const m = await giftVoucherSummaryMatch(fakePrisma({ used: 13000, barcoded: 12750, manual: 0 }), store, d);
+        expect(m.state).toBe("missing");
+        expect(m.over_redeemed_total).toBe(0);
+        expect(m.diff).toBe(250);
+      }
     });
   });
 });

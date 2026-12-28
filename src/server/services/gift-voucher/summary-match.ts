@@ -71,6 +71,36 @@ export function giftVoucherOffSummary(barcode: string | null | undefined): boole
   return !!barcode && OFF_SUMMARY_BARCODES.includes(barcode);
 }
 
+/**
+ * KASADA KAYITLI ÇEKTEN YÜKSEK KÜPÜR OKUTULAN GÜNLER (sahibi, 28.12.2026):
+ * "750 değil 500 hediye çeki olması lazım; müşteriden 750'yi okutarak para
+ * aldılar, ondan dolayı farkı Mavi Lefkoşa'ya kasiyerden keseceğim."
+ *
+ * Mavi mağazası hak edilenden büyük küpür verdi, Derimod kasası onu okuttu;
+ * sonradan kâğıt doğru küpürle değiştirildi ve sisteme doğru küpür okutuldu.
+ * Nebim özeti kasadan geçen büyük küpürü gösterir, aradaki fark "okutulmamış
+ * çek" gibi görünür ve mağaza günü kilitleyemez. Fark burada yazılır:
+ * karşılaştırmada özetten düşülür, kartta ayrı söylenir. Günün öbür çekleri
+ * denetlenmeye devam eder.
+ *
+ * Yeni kayıt ancak sahibi söylerse eklenir.
+ */
+const OVER_REDEEMED: { store_id: string; date: string; amount: number }[] = [
+  // DERIMOD LEFKOSA 26.12.2026 — Mavi fişi 9400000012450820 (14.799,93 → hak ediş
+  // 1.500,00). Mavi Lefkoşa'da 500'lük kalmadığı için 1.000 + 750 verildi, kasada
+  // 750 okutuldu; kayıtlı çekler 1.000 + 500 (2900589191343). Fark 250,00.
+  { store_id: "58d1f3b2-e057-4b3e-9a06-0de8474b20b0", date: "2026-12-26", amount: 250 },
+];
+
+/** Aralıkta, kasada kayıtlı çekten fazla okutulan tutar (yoksa 0). */
+export function giftVoucherOverRedeemed(storeId: string, from: string, to: string): number {
+  const sum = OVER_REDEEMED.filter((o) => o.store_id === storeId && o.date >= from && o.date <= to).reduce(
+    (a, o) => a + o.amount,
+    0
+  );
+  return Math.round(sum * 100) / 100;
+}
+
 export type GiftVoucherMatchState =
   /** Özetteki tutar okutulan çeklerle birebir aynı. */
   | "match"
@@ -97,9 +127,11 @@ export type GiftVoucherMatch = {
   /** Nebim'e elle indirim olarak işlenen barkodlu çekler: özette yoktur, karşılaştırmaya girmez; yalnız bilgi. */
   off_summary_total: number;
   off_summary_count: number;
+  /** Kasada kayıtlı çekten yüksek küpür okutulduğu için özette fazladan görünen tutar; özetten düşülür. */
+  over_redeemed_total: number;
   /** Mağaza özetindeki "Hediye Çeki" tutarı; okunamadıysa null. */
   summary_total: number | null;
-  /** summary_total − scanned_total */
+  /** summary_total − over_redeemed_total − scanned_total */
   diff: number;
   state: GiftVoucherMatchState;
   /** Özetin kapsadığı aralık (birleşik günlerde birden çok gün). */
@@ -159,7 +191,8 @@ function readUsed(parsed: Record<string, unknown> | null): { present: boolean; v
 /** Okutulan toplam ile özetteki tutarın kararı — tek gün de, denetim listesi de buradan geçer. */
 function decide(
   used: { present: boolean; value: number | null },
-  scanned: number
+  scanned: number,
+  overRedeemed = 0
 ): { summary_total: number | null; diff: number; state: GiftVoucherMatchState } {
   if (!used.present) return { summary_total: null, diff: 0, state: "unread" };
   // Satır yok + okutulmuş çek de yok → o gün çek kullanılmamış, denetlenecek
@@ -171,7 +204,7 @@ function decide(
     if (scanned <= EPS) return { summary_total: null, diff: 0, state: "no_row" };
     return { summary_total: 0, diff: -scanned, state: "extra" };
   }
-  const diff = Math.round((used.value - scanned) * 100) / 100;
+  const diff = Math.round((used.value - overRedeemed - scanned) * 100) / 100;
   return { summary_total: used.value, diff, state: Math.abs(diff) <= EPS ? "match" : diff > 0 ? "missing" : "extra" };
 }
 
@@ -213,6 +246,7 @@ export async function giftVoucherSummaryMatch(
     manual_count: part(true).count,
     off_summary_total,
     off_summary_count: off.length,
+    over_redeemed_total: giftVoucherOverRedeemed(storeId, from, to),
     from,
     to,
     merged: from !== to,
@@ -220,7 +254,7 @@ export async function giftVoucherSummaryMatch(
 
   if (giftVoucherCheckWaived(storeId, from, to)) return { ...base, summary_total: null, diff: 0, state: "waived" };
   if (!summary) return { ...base, summary_total: null, diff: 0, state: "no_summary" };
-  return { ...base, ...decide(readUsed(summary.parsed), scanned_total) };
+  return { ...base, ...decide(readUsed(summary.parsed), scanned_total, base.over_redeemed_total) };
 }
 
 const tl = (n: number) => n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -351,7 +385,8 @@ export async function giftVoucherAudit(
     const used = readUsed(
       parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null
     );
-    const d = decide(used, scanned_total);
+    const over_redeemed_total = giftVoucherOverRedeemed(storeId, from, to);
+    const d = decide(used, scanned_total, over_redeemed_total);
     if (d.state === "unread") unread++;
     else {
       checked++;
@@ -367,6 +402,7 @@ export async function giftVoucherAudit(
         manual_count: manualCount,
         off_summary_total: Math.round(offTotal * 100) / 100,
         off_summary_count: offCount,
+        over_redeemed_total,
         from,
         to,
         merged: from !== to,
@@ -390,6 +426,7 @@ export async function giftVoucherAudit(
       manual_count: manualByDay.get(k)?.count ?? 0,
       off_summary_total: Math.round((offByDay.get(k)?.total ?? 0) * 100) / 100,
       off_summary_count: offByDay.get(k)?.count ?? 0,
+      over_redeemed_total: giftVoucherOverRedeemed(storeId, date, date),
       summary_total: null,
       diff: 0,
       state: "no_summary",

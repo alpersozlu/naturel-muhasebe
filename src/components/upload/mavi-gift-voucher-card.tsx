@@ -78,6 +78,12 @@ function SummaryMatch({ m }: { m: Match }) {
       ? ` Ayrıca ${m.off_summary_count} çek (${money(m.off_summary_total)} ₺) Nebim'e yönetici tarafından elle işlendi; özette görünmez, karşılaştırmaya girmez.`
       : "";
 
+  // Kasada kayıtlı çekten yüksek küpür okutuldu (sahibi, 28.12.2026) — fark özetten düşülür, ayrı söylenir.
+  const overRedeemed =
+    m.over_redeemed_total > 0 && m.state !== "waived"
+      ? ` Özetteki tutarın ${money(m.over_redeemed_total)} ₺'si kasada kayıtlı çekten yüksek küpür okutulmasından gelir; yönetici kararıyla ayrıca takip edilir, okutulmamış çek sayılmaz.`
+      : "";
+
   return (
     <div className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${line.tone}`}>
       <line.Icon className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${line.dot}`} />
@@ -85,6 +91,7 @@ function SummaryMatch({ m }: { m: Match }) {
         {line.text}
         {manual}
         {offSummary}
+        {overRedeemed}
       </span>
     </div>
   );
