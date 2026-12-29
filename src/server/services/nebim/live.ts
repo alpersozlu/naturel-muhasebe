@@ -12,6 +12,13 @@ import type { PrismaClient } from "@prisma/client";
  * SAAT: `created_date` kasa saatidir ve UTC'ymiş gibi saklanır — üstüne saat
  * eklenmez, UTC bileşenleri doğrudan okunur. "Şu an" da kasa saatine
  * (Kıbrıs) çevrilip aynı ölçüyle karşılaştırılır.
+ *
+ * ÖNCEKİ GÜN AÇILAN FİŞ (29.12.2026): kasada bir gün açılıp ertesi gün
+ * tamamlanan fişin fatura tarihi tamamlandığı gündür ama `created_date`
+ * açıldığı günde kalır (Girne 1-R-7-99607: 28.12 18:03'te açıldı, 29.12'de
+ * kesildi; ekran 16:33'te "18:03 · en son satış" gösterdi). Böyle fişin
+ * bugünkü saati BİLİNMEZ: toplama girer, saati yazılmaz (`opened_on` dolar),
+ * "en son satış" sayılmaz ve grafikte gün başına yazılır.
  */
 
 export const LIVE_STORES = [
@@ -50,6 +57,8 @@ export type LiveReceipt = {
   minutes: number | null;
   /** "17:28" */
   time: string | null;
+  /** Fiş önceki bir gün açılıp bu gün tamamlandıysa açıldığı gün (YYYY-AA-GG); saati o yüzden yoktur. */
+  opened_on: string | null;
   salesperson: string | null;
   first_item: string | null;
   /** Fişteki ürün adları (en çok 4) — en son satış satırında hepsi yazılır. */
@@ -120,19 +129,25 @@ function paymentLabel(type: string | null, card: string | null): string | null {
   return t;
 }
 
-/** Satırları fişlere toplar. Fişin saati satırların ortak `created_date`'idir. */
-export function groupReceipts(lines: LiveLine[]): (LiveReceipt & { is_completed: boolean })[] {
+/**
+ * Satırları fişlere toplar. Fişin saati satırların ortak `created_date`'idir;
+ * `day` (fatura günü) verilir ve fiş başka bir gün açılmışsa saat yazılmaz.
+ */
+export function groupReceipts(lines: LiveLine[], day?: string): (LiveReceipt & { is_completed: boolean })[] {
   const map = new Map<string, LiveReceipt & { is_completed: boolean; all_return: boolean }>();
   for (const l of lines) {
     let r = map.get(l.invoice_ref);
     if (!r) {
-      const m = minutesOf(l.created_date);
+      const openedDay = l.created_date ? l.created_date.toISOString().slice(0, 10) : null;
+      const otherDay = day != null && openedDay != null && openedDay !== day;
+      const m = otherDay ? null : minutesOf(l.created_date);
       r = {
         ref: l.invoice_ref,
         store_code: storeCode(l.nebim_store_code),
         store_name: storeName(l.nebim_store_code),
         minutes: m,
         time: m == null ? null : hhmm(m),
+        opened_on: otherDay ? openedDay : null,
         salesperson: l.salesperson_name?.trim() || null,
         first_item: l.item_desc?.trim() || null,
         items: [],
@@ -174,7 +189,7 @@ export function buildLiveSnapshot(input: {
   last_week: LiveLine[];
   last_ingest_at: Date | null;
 }): LiveSnapshot {
-  const all = groupReceipts(input.today);
+  const all = groupReceipts(input.today, input.date);
   const done = all.filter((r) => r.is_completed);
   const open = all.filter((r) => !r.is_completed);
   const sales = done.filter((r) => !r.is_return);
@@ -198,7 +213,7 @@ export function buildLiveSnapshot(input: {
     };
   });
 
-  const lw = groupReceipts(input.last_week).filter((r) => r.is_completed);
+  const lw = groupReceipts(input.last_week, input.last_week_date).filter((r) => r.is_completed);
   const now = input.now_minutes;
   // Grafik noktaları: yarım saatlik adımlar + tam "şu an" (büyük rakamla aynı
   // değeri göstersin diye). Gün bittiyse "şu an" son adıma sabitlenir.

@@ -23,10 +23,12 @@ const TODAY: LiveLine[] = [
   line({ invoice_ref: "D", net_amount: 9000, created_date: at("13:30"), is_completed: false }),
   line({ invoice_ref: "E", net_amount: 3000, created_date: at("14:00"), nebim_store_code: "S02" }),
 ];
+/** Geçen haftanın fişleri kendi gününde (17.12) kesilmiştir. */
+const lw = (hm: string) => new Date(`2026-12-17T${hm}:00.000Z`);
 const LAST_WEEK: LiveLine[] = [
-  line({ invoice_ref: "X", net_amount: 8000, created_date: at("11:00") }),
-  line({ invoice_ref: "Y", net_amount: 2000, created_date: at("15:30") }),
-  line({ invoice_ref: "Z", net_amount: 5000, created_date: at("21:20") }),
+  line({ invoice_ref: "X", net_amount: 8000, created_date: lw("11:00") }),
+  line({ invoice_ref: "Y", net_amount: 2000, created_date: lw("15:30") }),
+  line({ invoice_ref: "Z", net_amount: 5000, created_date: lw("21:20") }),
 ];
 const snap = (now_minutes: number, today = TODAY) =>
   buildLiveSnapshot({ date: "2026-12-24", now_minutes, today, last_week_date: "2026-12-17", last_week: LAST_WEEK, last_ingest_at: null });
@@ -102,5 +104,42 @@ describe("canlı satış ekranı (sahibi, 26.12.2026)", () => {
     expect(kasaNow(new Date("2026-12-26T10:34:00.000Z"))).toEqual({ date: "2026-12-26", minutes: 12 * 60 + 34 });
     expect(kasaNow(new Date("2026-07-01T10:00:00.000Z"))).toEqual({ date: "2026-07-01", minutes: 13 * 60 });
     expect(kasaNow(new Date("2026-12-26T22:30:00.000Z")).date).toBe("2026-12-27");
+  });
+});
+
+/**
+ * 29.12.2026 — Girne'de 28.12 18:03'te açılıp 29.12'de tamamlanan fiş, saat
+ * 16:33 iken ekranda "18:03 · en son satış" diye en üstte duruyordu.
+ */
+describe("önceki gün açılıp bugün tamamlanan fiş", () => {
+  const carried = line({ invoice_ref: "ESKI", net_amount: 14939.97, created_date: new Date("2026-12-23T18:03:19.000Z"), nebim_store_code: "S03" });
+  const today = [...TODAY, carried];
+
+  it("saati yazılmaz, açıldığı gün işaretlenir", () => {
+    const r = groupReceipts(today, "2026-12-24").find((x) => x.ref === "ESKI")!;
+    expect(r.time).toBeNull();
+    expect(r.minutes).toBeNull();
+    expect(r.opened_on).toBe("2026-12-23");
+    const a = groupReceipts(today, "2026-12-24").find((x) => x.ref === "A")!;
+    expect(a.time).toBe("10:15");
+    expect(a.opened_on).toBeNull();
+  });
+
+  it("toplama girer ama en son satış sayılmaz, listenin başına geçmez", () => {
+    const base = snap(14 * 60 + 30);
+    const s = snap(14 * 60 + 30, today);
+    expect(s.total_net).toBe(Math.round((base.total_net + 14939.97) * 100) / 100);
+    expect(s.receipt_count).toBe(base.receipt_count + 1);
+    expect(s.last_receipt?.ref).toBe("E");
+    expect(s.recent[0]!.ref).toBe("E");
+    expect(s.recent[s.recent.length - 1]!.ref).toBe("ESKI");
+    // Girne'nin "son satış" saati bugünkü fişinden gelir
+    expect(s.stores.find((x) => x.code === "S03")!.last_time).toBe("12:40");
+  });
+
+  it("grafikte gelecek saate değil gün başına yazılır", () => {
+    const s = snap(14 * 60 + 30, today);
+    const first = s.series.find((p) => p.m === 9 * 60)!;
+    expect(first.today).toBe(14939.97);
   });
 });

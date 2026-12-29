@@ -121,6 +121,11 @@ function useNow(everyMs: number): Date {
 }
 
 const kasaTime = (d: Date) => d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
+/** Önceki gün açılıp bugün tamamlanan fişin saat yerine yazılan etiketi: "dün" ya da "20.12". */
+const openedLabel = (openedOn: string, today: string) => {
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${openedOn}T00:00:00Z`)) / 86_400_000);
+  return days === 1 ? "dün" : `${openedOn.slice(8, 10)}.${openedOn.slice(5, 7)}`;
+};
 const kasaHour = (d: Date) => Number(d.toLocaleString("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: TZ }));
 const longDate = (iso: string) =>
   new Date(`${iso}T12:00:00.000Z`).toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long", timeZone: "UTC" });
@@ -667,7 +672,7 @@ export function NebimLive() {
                   const sub = latest ? "text-slate-800" : "text-slate-400";
                   return (
                     <li key={r.ref} className={`flex items-center gap-3 rounded-lg px-2.5 py-[clamp(0.4rem,0.6cqw,0.8rem)] transition-colors duration-700 ${row}`}>
-                      <span className={`w-[3.2em] shrink-0 text-[clamp(0.75rem,0.9cqw,1.05rem)] tabular-nums ${sub}`}>{r.time ?? "—"}</span>
+                      <span className={`w-[3.2em] shrink-0 text-[clamp(0.75rem,0.9cqw,1.05rem)] tabular-nums ${sub}`}>{r.time ?? (r.opened_on ? openedLabel(r.opened_on, data.date) : "—")}</span>
                       <span
                         className={`h-2.5 w-2.5 shrink-0 rounded-full ${r.store_code ? STORE_STYLE[r.store_code].dot : "bg-slate-500"} ${latest ? "ring-2 ring-slate-950" : ""}`}
                         aria-hidden
