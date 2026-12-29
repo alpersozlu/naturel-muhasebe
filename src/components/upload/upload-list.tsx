@@ -1355,7 +1355,7 @@ function ParsedFields({
         <MiniField label="Kim aldı" value={c.person_name} />
         <MiniField label="Şirket" value={c.company_name ?? (c.type === "corporate" ? "—" : corporatePurchaseTypeLabel(c.type))} />
         <MiniField label="Tutar" value={`${TRY_FMT.format(num(c.amount))} ${c.currency ?? "TRY"}`} />
-        <MiniField label="Ödeme" value={c.type === "staff_premium" ? "Prim karşılığı" : c.is_paid ? "Ödendi" : "Borç (ödenmedi)"} />
+        <MiniField label="Ödeme" value={c.type === "staff_premium" ? "Prim karşılığı" : c.type === "corporate" ? "Kasadan ödeme yok · firma hesabına işlenir" : "Kasadan ödeme yok · yönetim alışverişi"} />
       </div>
     );
   }

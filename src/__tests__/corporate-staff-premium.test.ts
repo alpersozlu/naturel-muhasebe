@@ -12,7 +12,8 @@ import { corporatePurchaseTypeLabel, corporatePurchaseFormSchema } from "@/lib/z
  * prim olarak kıyafet veririz — alışveriş primi". Ayrı tür: Personel primi.
  */
 const dec = (n: number) => ({ toNumber: () => n });
-const row = (type: string, person: string, amount: number, date: string, is_paid = false, company: string | null = null) => ({
+type Row = ReturnType<typeof row>;
+const row = (type: string, person: string, amount: number, date: string, is_paid = false, company: string | null = null, account_id: string | null = null) => ({
   id: `${type}-${person}-${date}`,
   type,
   company_name: company,
@@ -21,10 +22,46 @@ const row = (type: string, person: string, amount: number, date: string, is_paid
   amount_try: dec(amount),
   is_paid,
   note: null,
-  daily_record: { date: new Date(`${date}T00:00:00.000Z`), store: { name: "Mavi Magusa" } },
+  upload_id: null,
+  account_id,
+  created_at: new Date(`${date}T10:00:00.000Z`),
+  daily_record: { date: new Date(`${date}T00:00:00.000Z`), store_id: "s1", store: { name: "Mavi Magusa" } },
 });
-const db = (rows: unknown[]) =>
-  ({ corporatePurchase: { findMany: async () => rows }, store: { findMany: async () => [] } }) as unknown as PrismaClient;
+type Payment = { id: string; date: string; amount: number; voided?: boolean };
+type Account = { id: string; name: string; aliases: string[]; payments?: Payment[] };
+/** Sahte veritabanı: üç sorguyu (hesaplar · hesapsız kurumsal · yönetim + prim) gerçek filtreleriyle taklit eder. */
+const db = (rows: Row[], accounts: Account[] = []) =>
+  ({
+    corporateAccount: {
+      findMany: async () =>
+        accounts.map((a) => ({
+          id: a.id,
+          name: a.name,
+          aliases: a.aliases,
+          note: null,
+          purchases: rows.filter((r) => r.account_id === a.id),
+          payments: (a.payments ?? []).map((p) => ({
+            id: p.id,
+            date: new Date(`${p.date}T00:00:00.000Z`),
+            amount: dec(p.amount),
+            method: "transfer",
+            note: null,
+            void_note: null,
+            created_by_name: "Alp",
+            voided_at: p.voided ? new Date() : null,
+            created_at: new Date(`${p.date}T12:00:00.000Z`),
+          })),
+        })),
+    },
+    corporatePurchase: {
+      findMany: async ({ where }: { where: { type: string | { in: string[] }; daily_record?: { date: { gte: Date; lt: Date } } } }) =>
+        rows
+          .filter((r) => r.account_id === null)
+          .filter((r) => (typeof where.type === "string" ? r.type === where.type : where.type.in.includes(r.type)))
+          .filter((r) => !where.daily_record || (r.daily_record.date >= where.daily_record.date.gte && r.daily_record.date < where.daily_record.date.lt)),
+    },
+    store: { findMany: async () => [] },
+  }) as unknown as PrismaClient;
 
 describe("personel primi (kıyafetle ödenen prim)", () => {
   const rows = [
@@ -46,10 +83,11 @@ describe("personel primi (kıyafetle ödenen prim)", () => {
 
   it("üstteki toplam ve borç rakamlarına girmez", async () => {
     const s = await corporateSummary(db(rows), { year: 2026, month: 11 } as never);
-    expect(s.month_total).toBe(56000); // 5.000 yönetim + 51.000 kurumsal
-    expect(s.month_debt).toBe(56000);
-    expect(s.year_total).toBe(58000);
-    expect(s.entry_count).toBe(2);
+    // Firma alışverişi ve borcu yalnız kurumsal kayıttan oluşur: yönetim de prim de girmez.
+    expect(s.month_total).toBe(51000);
+    expect(s.debt_total).toBe(51000);
+    expect(s.management_month_total).toBe(5000);
+    expect(s.management_year_total).toBe(7000);
   });
 
   it("alım başka aydaysa kişi yine listede, o ay 0 — ama dönem toplamına yansımaz", async () => {
@@ -64,5 +102,58 @@ describe("personel primi (kıyafetle ödenen prim)", () => {
     expect(corporatePurchaseTypeLabel("management")).toBe("Yönetim");
     expect(corporatePurchaseTypeLabel("corporate")).toBe("Kurumsal");
     expect(corporatePurchaseFormSchema.safeParse({ type: "staff_premium", person_name: "Semanur Ağca", amount: 10650 }).success).toBe(true);
+  });
+});
+
+/**
+ * 29.12.2026 — sahibi: "alışveriş yaparlar ve ödemezler … orada birikmesi lazım,
+ * ta ki ben ödendi olarak işaretleyeyim … ödemeleri kaydedeyim". Borç firma
+ * hesabında birikir, ödeme (kısmi olabilir) düşer; yönetim alışverişi borç değildir.
+ */
+describe("firma hesabı — borç birikir, ödeme düşer", () => {
+  const rows = [
+    row("corporate", "kaan bey", 51000, "2026-09-21", false, "kanerler", "kaner"),
+    // mağaza türü yanlış seçmiş (yönetim) ama hesaba bağlı: firma borcudur
+    row("management", "kanerler serkan bey", 172040, "2026-10-14", false, null, "kaner"),
+    row("management", "erbilek reklam doğuş erbilek", 21700, "2026-10-10", false, null, "erbilek"),
+    row("corporate", "ayşe hanım", 9000, "2026-12-05", false, "tıp-iş"),
+    row("management", "MERT ERSÖZLÜ", 5180, "2026-11-09"),
+    row("management", "Mert ersozlu", 36500, "2026-10-15"),
+  ];
+  const accounts: Account[] = [
+    { id: "kaner", name: "Kanerler", aliases: ["kaner"], payments: [{ id: "p1", date: "2026-10-01", amount: 30000 }, { id: "p2", date: "2026-12-10", amount: 1000, voided: true }] },
+    { id: "erbilek", name: "Erbilek Reklam", aliases: ["erbilek"], payments: [{ id: "p3", date: "2026-12-29", amount: 21700 }] },
+  ];
+
+  it("hesap bakiyesi tüm zamanı kapsar; dökümde bakiye yürür", async () => {
+    const s = await corporateSummary(db(rows, accounts), { year: 2026, month: 12 } as never);
+    const kaner = s.accounts.find((a) => a.id === "kaner")!;
+    expect(kaner.purchased).toBe(223040);
+    expect(kaner.paid).toBe(30000); // iptal edilen 1.000 sayılmaz
+    expect(kaner.balance).toBe(193040);
+    expect(kaner.last_purchase_date).toBe("2026-10-14");
+    expect(kaner.ledger.map((r) => [r.kind, r.balance])).toEqual([
+      ["purchase", 51000],
+      ["payment", 21000],
+      ["purchase", 193040],
+      ["payment", 193040],
+    ]);
+    const erbilek = s.accounts.find((a) => a.id === "erbilek")!;
+    expect(erbilek.balance).toBe(0);
+    // borcu olan üstte
+    expect(s.accounts.map((a) => a.id)).toEqual(["kaner", "erbilek"]);
+  });
+
+  it("kalan borç = hesap bakiyeleri + hesaba bağlanmamış kurumsal; yönetim girmez", async () => {
+    const s = await corporateSummary(db(rows, accounts), { year: 2026, month: 12 } as never);
+    expect(s.unassigned.map((u) => [u.name, u.total])).toEqual([["Tıp-iş", 9000]]);
+    expect(s.debt_total).toBe(193040 + 9000);
+    expect(s.month_total).toBe(9000); // Aralık'ta yalnız Tıp-İş alışverişi
+    expect(s.month_collected).toBe(21700); // Erbilek ödemesi; iptal edilen sayılmaz
+  });
+
+  it("yönetimde aynı kişinin farklı yazımları tek satırda toplanır", async () => {
+    const s = await corporateSummary(db(rows, accounts), { year: 2026, month: 11 } as never);
+    expect(s.management.map((p) => [p.name, p.month_total, p.year_total])).toEqual([["Mert Ersözlü", 5180, 41680]]);
   });
 });

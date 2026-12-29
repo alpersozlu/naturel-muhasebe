@@ -796,14 +796,74 @@ model CorporatePurchase {
   // Borç kapandı mı? false = borç (ödenmemiş), true = ödendi.
   // Reconciliation'ı ETKİLEMEZ (fiziksel para o gün girmediği için kayıt her
   // hâlükârda kasa toplamına eklenir); sadece borç takibi/analiz içindir.
+  // 29.12.2026'dan beri FİRMA HESABINA bağlı kayıtlarda kullanılmaz: borç,
+  // hesabın alışverişleri − ödemeleridir (CorporateAccount / CorporatePayment).
   is_paid Boolean @default(false)
   note    String?
+
+  // Firma hesabı (cari). Boşsa: yönetim alışverişi (borç değil) ya da henüz
+  // hesaba bağlanmamış kurumsal alışveriş.
+  account_id String?
+  account    CorporateAccount? @relation(fields: [account_id], references: [id])
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
   @@index([daily_record_id])
   @@index([type])
+  @@index([account_id])
+}
+
+/// FİRMA HESABI (cari) — sahibi, 29.12.2026.
+/// Kurumsal müşteri alışveriş yapar ve ÖDEMEZ; mağaza satışı kasaya nakit /
+/// kart diye işler, muhasebeye "kurumsal alışveriş" girer. Borç bu hesapta
+/// BİRİKİR; yönetici ödeme kaydedince (kısmi olabilir) düşer.
+/// Kalan borç = hesabın alışverişleri − iptal edilmemiş ödemeleri.
+model CorporateAccount {
+  id   String @id @default(uuid())
+  name String @unique
+  /// Eşleşme sözcükleri (küçük harf, Türkçe harfsiz). Mağazanın yazdığı şirket /
+  /// kişi adında biri geçen yeni alışveriş bu hesaba kendiliğinden bağlanır
+  /// ("kaner" → "kanerler serkan bey").
+  aliases String[] @default([])
+  note    String?
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  purchases CorporatePurchase[]
+  payments  CorporatePayment[]
+}
+
+enum CorporatePaymentMethod {
+  cash // Nakit
+  transfer // Havale / EFT
+  card // Kredi kartı
+  cheque // Çek
+  offset // Mahsup (karşılıklı hizmet / mal)
+  other // Diğer
+}
+
+/// Firma hesabına ödeme. YALNIZ KAYITTIR: hiçbir mağazanın günlük kasasına
+/// dokunmaz (sahibi, 29.12.2026). Silinmez; yanlış kayıt iptal edilir.
+model CorporatePayment {
+  id         String           @id @default(uuid())
+  account_id String
+  account    CorporateAccount @relation(fields: [account_id], references: [id])
+
+  date   DateTime               @db.Date
+  amount Decimal                @db.Decimal(14, 2)
+  method CorporatePaymentMethod
+  note   String?
+
+  created_by      String?
+  created_by_name String?
+  created_at      DateTime  @default(now())
+  voided_at       DateTime?
+  void_note       String?
+
+  @@index([account_id])
+  @@index([date])
 }
 
 // ─────────────────────────────────────────────────────────────

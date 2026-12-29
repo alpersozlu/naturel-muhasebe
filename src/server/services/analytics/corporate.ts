@@ -1,20 +1,23 @@
 import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import type { AnalyticsFilter } from "@/lib/zod-schemas/analytics";
+import { buildLedger, normalizeName, type LedgerRow } from "@/lib/corporate/accounts";
 
 /**
  * KURUMSAL & YÖNETİM ALIŞVERİŞİ analizi.
  *
- * - Kurumsal: şirket bazlı gruplama (Kaner altında kişiler + şirket toplamı).
- *   company_name boşsa kişi kendi başına bir grup olur.
- * - Yönetim: kişi bazlı gruplama.
+ * NASIL İŞLER (sahibi, 29.12.2026): kurumsal müşteri alışveriş yapar ve ÖDEMEZ.
+ * Mağaza satışı kasaya nakit / kart diye işler, muhasebeye "kurumsal alışveriş"
+ * girer. Borç FİRMA HESABINDA birikir; yönetici ödeme kaydedince düşer.
  *
+ * - Firma hesapları: alışverişler − ödemeler = kalan borç. TÜM ZAMAN ve TÜM
+ *   MAĞAZALAR (borç ay / mağaza filtresiyle bölünmez); her hesabın dökümü
+ *   (alışveriş + ödeme, yürüyen bakiye) birlikte gelir.
+ * - Hesaba bağlanmamış kurumsal alışveriş: firma hesabı henüz açılmamış —
+ *   borca sayılır, yönetici bir hesaba bağlar.
+ * - Yönetim (aile) alışverişi BORÇ DEĞİLDİR: kişi bazında toplam gösterilir.
  * - Personel primi (sahibi, 23.12.2026): ilk ayında çalışana prim kıyafet
- *   olarak verilir. Kurumsal / yönetim alışverişi DEĞİLDİR: ayrı listelenir,
- *   üstteki toplam / borç rakamlarına GİRMEZ (borç da olamaz).
- *
- * Her grup için: bu ayki toplam + yıllık toplam + ödenen + kalan borç.
- * Tek sorguda tüm yılı çeker; ay filtresini JS'te uygular (aylık + yıllık birlikte).
+ *   olarak verilir; ayrı listelenir, hiçbir toplama girmez.
  */
 export type CorporateEntry = {
   id: string;
@@ -24,235 +27,263 @@ export type CorporateEntry = {
   person_name: string;
   /** hediye edilen kişi (Nebim'de satış onun adına) — yoksa null */
   gift_recipient_name: string | null;
-  is_paid: boolean;
   note: string | null;
 };
 
+/** Kişi bazlı grup (yönetim / personel primi). */
 export type CorporateParty = {
-  /** Kurumsal: şirket adı (veya şirketsizse kişi adı). Yönetim: kişi adı. */
   name: string;
-  /** Kurumsal grup altındaki kişiler (yönetimde boş). */
-  people?: { person_name: string; month_total: number; month_debt: number }[];
   month_total: number;
-  month_paid: number;
-  month_debt: number;
   year_total: number;
-  year_debt: number;
   entries: CorporateEntry[]; // sadece seçili ay
+};
+
+/** Firma hesabı açılmamış kurumsal alışverişler — ada göre gruplu, tüm zaman. */
+export type CorporateUnassigned = {
+  name: string;
+  total: number;
+  entries: CorporateEntry[];
+};
+
+export type CorporateAccountSummary = {
+  id: string;
+  name: string;
+  aliases: string[];
+  note: string | null;
+  /** tüm zaman, tüm mağazalar */
+  purchased: number;
+  paid: number;
+  /** > 0 borç · 0 kapalı · < 0 fazla ödeme */
+  balance: number;
+  /** seçili ay (mağaza / marka filtresine uyar) */
+  month_purchased: number;
+  last_purchase_date: string | null;
+  ledger: LedgerRow[];
 };
 
 export type CorporateSummary = {
   period_label: string;
   year: number;
   month: number;
-  companies: CorporateParty[]; // kurumsal (şirket bazlı)
-  management: CorporateParty[]; // yönetim (kişi bazlı)
-  /** Personel primi — kıyafetle ödenen prim (kişi bazlı); aşağıdaki toplamlara girmez. */
+  /** mağaza / marka filtresi açık mı (hesaplar yine tüm mağazaları kapsar) */
+  filtered: boolean;
+  accounts: CorporateAccountSummary[];
+  unassigned: CorporateUnassigned[];
+  management: CorporateParty[];
+  management_month_total: number;
+  management_year_total: number;
+  /** Personel primi — kıyafetle ödenen prim (kişi bazlı); toplamlara girmez. */
   staff_premium: CorporateParty[];
   staff_premium_month_total: number;
   staff_premium_year_total: number;
-  // Seçili ay KPI
+  /** Firmaların kalan borcu (tüm zaman): hesap bakiyeleri + hesaba bağlanmamışlar */
+  debt_total: number;
+  /** Seçili ayda firmaların alışverişi */
   month_total: number;
-  month_paid: number;
-  month_debt: number;
-  // Yıl KPI
-  year_total: number;
-  year_debt: number;
-  entry_count: number;
+  /** Seçili ayda kaydedilen ödemeler */
+  month_collected: number;
 };
 
-function num(v: { toNumber: () => number } | null | undefined): number {
-  return v ? v.toNumber() : 0;
-}
+const num = (v: { toNumber: () => number } | null | undefined): number => (v ? v.toNumber() : 0);
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 const MONTH_LABELS = [
   "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
   "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
 ];
 
-type Row = {
-  id: string;
-  type: "corporate" | "management" | "staff_premium";
-  company_name: string | null;
-  person_name: string;
-  gift_recipient_name: string | null;
-  amount_try: { toNumber: () => number };
-  is_paid: boolean;
-  note: string | null;
-  date: Date;
-  store_name: string;
-  inMonth: boolean;
-};
-
-// Bir partinin (şirket ya da kişi) toplamlarını hesaplar.
-function buildParty(name: string, rows: Row[]): CorporateParty {
-  let month_total = 0, month_paid = 0, month_debt = 0, year_total = 0, year_debt = 0;
-  const entries: CorporateEntry[] = [];
-  // Kurumsal grup altında kişi kırılımı (sadece ay)
-  const peopleMap = new Map<string, { person_name: string; month_total: number; month_debt: number }>();
-
-  for (const r of rows) {
-    const amt = num(r.amount_try);
-    year_total += amt;
-    if (!r.is_paid) year_debt += amt;
-    if (r.inMonth) {
-      month_total += amt;
-      if (r.is_paid) month_paid += amt;
-      else month_debt += amt;
-      entries.push({
-        id: r.id,
-        date: r.date.toISOString().slice(0, 10),
-        amount: amt,
-        store_name: r.store_name,
-        person_name: r.person_name,
-        gift_recipient_name: r.gift_recipient_name,
-        is_paid: r.is_paid,
-        note: r.note,
-      });
-      const pk = r.person_name.toLocaleLowerCase("tr");
-      let p = peopleMap.get(pk);
-      if (!p) {
-        p = { person_name: r.person_name, month_total: 0, month_debt: 0 };
-        peopleMap.set(pk, p);
-      }
-      p.month_total += amt;
-      if (!r.is_paid) p.month_debt += amt;
-    }
-  }
-
-  entries.sort((a, b) => a.date.localeCompare(b.date));
-  const people = Array.from(peopleMap.values()).sort((a, b) => b.month_total - a.month_total);
-
-  return { name, people, month_total, month_paid, month_debt, year_total, year_debt, entries };
+/** "MERT ERSÖZLÜ" / "mert ersözlü" → "Mert Ersözlü" */
+function titleTr(s: string): string {
+  return s
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.charAt(0).toLocaleUpperCase("tr") + w.slice(1).toLocaleLowerCase("tr"))
+    .join(" ");
 }
 
-export async function corporateSummary(
-  prisma: PrismaClient,
-  filter: AnalyticsFilter
-): Promise<CorporateSummary> {
+/** Aynı kişinin farklı yazımlarından Türkçe harfi en çok olanı gösterilir ("Mert ersozlu" yerine "Mert Ersözlü"). */
+function displayName(variants: string[]): string {
+  const score = (s: string) => (s.match(/[ıİşŞğĞüÜöÖçÇ]/g) ?? []).length;
+  return titleTr([...variants].sort((a, b) => score(b) - score(a))[0] ?? "");
+}
+
+type PersonRow = { id: string; person_name: string; gift_recipient_name: string | null; note: string | null; amount: number; date: Date; store_name: string; inMonth: boolean };
+
+function buildPeople(rows: PersonRow[]): CorporateParty[] {
+  const groups = new Map<string, PersonRow[]>();
+  for (const r of rows) {
+    const key = normalizeName(r.person_name);
+    (groups.get(key) ?? groups.set(key, []).get(key)!).push(r);
+  }
+  return Array.from(groups.values())
+    .map((grp) => {
+      let month_total = 0, year_total = 0;
+      const entries: CorporateEntry[] = [];
+      for (const r of grp) {
+        year_total += r.amount;
+        if (!r.inMonth) continue;
+        month_total += r.amount;
+        entries.push({ id: r.id, date: iso(r.date), amount: r.amount, store_name: r.store_name, person_name: r.person_name, gift_recipient_name: r.gift_recipient_name, note: r.note });
+      }
+      entries.sort((a, b) => a.date.localeCompare(b.date));
+      return { name: displayName(grp.map((g) => g.person_name)), month_total: round2(month_total), year_total: round2(year_total), entries };
+    })
+    .sort((a, b) => b.year_total - a.year_total);
+}
+
+export async function corporateSummary(prisma: PrismaClient, filter: AnalyticsFilter): Promise<CorporateSummary> {
   const yearStart = new Date(Date.UTC(filter.year, 0, 1));
   const yearEnd = new Date(Date.UTC(filter.year + 1, 0, 1));
   const monthStart = new Date(Date.UTC(filter.year, filter.month - 1, 1));
   const monthEnd = new Date(Date.UTC(filter.year, filter.month, 1));
+  const inMonth = (d: Date) => d >= monthStart && d < monthEnd;
 
   // Mağaza scope
   let storeIds: string[] | undefined = filter.store_id ? [filter.store_id] : undefined;
   if (!storeIds && filter.brand_id) {
-    const stores = await prisma.store.findMany({
-      where: { brand_id: filter.brand_id, deleted_at: null },
-      select: { id: true },
-    });
+    const stores = await prisma.store.findMany({ where: { brand_id: filter.brand_id, deleted_at: null }, select: { id: true } });
     storeIds = stores.map((s) => s.id);
   }
+  const inScope = (store_id: string) => !storeIds || storeIds.includes(store_id);
 
-  const raw = await prisma.corporatePurchase.findMany({
-    where: {
-      daily_record: {
-        date: { gte: yearStart, lt: yearEnd },
-        ...(storeIds ? { store_id: { in: storeIds } } : {}),
+  const purchaseSelect = {
+    id: true,
+    type: true,
+    company_name: true,
+    person_name: true,
+    gift_recipient_name: true,
+    amount_try: true,
+    is_paid: true,
+    note: true,
+    upload_id: true,
+    created_at: true,
+    daily_record: { select: { date: true, store_id: true, store: { select: { name: true } } } },
+  } as const;
+
+  const [accountsRaw, unassignedRaw, yearRaw] = await Promise.all([
+    // Firma hesapları — tüm zaman, tüm mağazalar
+    prisma.corporateAccount.findMany({
+      include: { purchases: { select: purchaseSelect }, payments: true },
+      orderBy: { name: "asc" },
+    }),
+    // Hesaba bağlanmamış kurumsal — tüm zaman (borç birikir)
+    prisma.corporatePurchase.findMany({ where: { account_id: null, type: "corporate" }, select: purchaseSelect }),
+    // Yönetim + personel primi — seçili yıl, mağaza filtresiyle
+    prisma.corporatePurchase.findMany({
+      where: {
+        account_id: null,
+        type: { in: ["management", "staff_premium"] },
+        daily_record: { date: { gte: yearStart, lt: yearEnd }, ...(storeIds ? { store_id: { in: storeIds } } : {}) },
       },
-    },
-    select: {
-      id: true,
-      type: true,
-      company_name: true,
-      person_name: true,
-      gift_recipient_name: true,
-      amount_try: true,
-      is_paid: true,
-      note: true,
-      daily_record: { select: { date: true, store: { select: { name: true } } } },
-    },
+      select: purchaseSelect,
+    }),
+  ]);
+
+  let debt_total = 0, month_total = 0, month_collected = 0;
+
+  const accounts: CorporateAccountSummary[] = accountsRaw.map((a) => {
+    const ledger = buildLedger(
+      a.purchases.map((p) => ({
+        id: p.id,
+        date: iso(p.daily_record.date),
+        amount: num(p.amount_try),
+        store_name: p.daily_record.store.name,
+        person_name: p.person_name,
+        company_name: p.company_name,
+        gift_recipient_name: p.gift_recipient_name,
+        note: p.note,
+        has_receipt: !!p.upload_id,
+        created_at: p.created_at.toISOString(),
+      })),
+      a.payments.map((p) => ({
+        id: p.id,
+        date: iso(p.date),
+        amount: num(p.amount),
+        method: p.method,
+        note: p.voided_at && p.void_note ? `${p.note ? `${p.note} · ` : ""}iptal: ${p.void_note}` : p.note,
+        created_by_name: p.created_by_name,
+        voided: !!p.voided_at,
+        created_at: p.created_at.toISOString(),
+      }))
+    );
+    let month_purchased = 0;
+    let last: Date | null = null;
+    for (const p of a.purchases) {
+      if (!last || p.daily_record.date > last) last = p.daily_record.date;
+      if (inMonth(p.daily_record.date) && inScope(p.daily_record.store_id)) month_purchased += num(p.amount_try);
+    }
+    for (const p of a.payments) if (!p.voided_at && inMonth(p.date)) month_collected += num(p.amount);
+    if (ledger.balance > 0) debt_total += ledger.balance;
+    month_total += month_purchased;
+    return {
+      id: a.id,
+      name: a.name,
+      aliases: a.aliases,
+      note: a.note,
+      purchased: ledger.purchased,
+      paid: ledger.paid,
+      balance: ledger.balance,
+      month_purchased: round2(month_purchased),
+      last_purchase_date: last ? iso(last) : null,
+      ledger: ledger.rows,
+    };
   });
+  // Borcu olan üstte (büyükten küçüğe), kapalı hesaplar ada göre altta
+  accounts.sort((x, y) => (y.balance > 0.005 ? y.balance : 0) - (x.balance > 0.005 ? x.balance : 0) || x.name.localeCompare(y.name, "tr"));
 
-  const rows: Row[] = raw.map((r) => ({
-    id: r.id,
-    type: r.type,
-    company_name: r.company_name,
-    person_name: r.person_name,
-    gift_recipient_name: r.gift_recipient_name,
-    amount_try: r.amount_try,
-    is_paid: r.is_paid,
-    note: r.note,
-    date: r.daily_record.date,
-    store_name: r.daily_record.store.name,
-    inMonth: r.daily_record.date >= monthStart && r.daily_record.date < monthEnd,
-  }));
-
-  // Kurumsal → şirket adıyla grupla (boşsa kişi adı tek başına grup)
-  const corpGroups = new Map<string, Row[]>();
-  // Yönetim → kişi adıyla grupla
-  const mgmtGroups = new Map<string, Row[]>();
-  // Personel primi → kişi adıyla grupla
-  const primGroups = new Map<string, Row[]>();
-
-  for (const r of rows) {
-    if (r.type === "staff_premium") {
-      const key = r.person_name.toLocaleLowerCase("tr");
-      (primGroups.get(key) ?? primGroups.set(key, []).get(key)!).push(r);
-    } else if (r.type === "corporate") {
-      const key = (r.company_name?.trim() || r.person_name).toLocaleLowerCase("tr");
-      (corpGroups.get(key) ?? corpGroups.set(key, []).get(key)!).push(r);
-    } else {
-      const key = r.person_name.toLocaleLowerCase("tr");
-      (mgmtGroups.get(key) ?? mgmtGroups.set(key, []).get(key)!).push(r);
-    }
+  // Hesaba bağlanmamış kurumsal: şirket adı (yoksa kişi adı) ile grupla
+  const unGroups = new Map<string, typeof unassignedRaw>();
+  for (const p of unassignedRaw) {
+    if (p.is_paid) continue; // eski "ödendi" işareti: borç değil
+    const key = normalizeName(p.company_name?.trim() || p.person_name);
+    (unGroups.get(key) ?? unGroups.set(key, []).get(key)!).push(p);
   }
-
-  const companies = Array.from(corpGroups.values())
-    .map((grp) => buildParty(grp[0].company_name?.trim() || grp[0].person_name, grp))
-    .sort((a, b) => b.year_total - a.year_total);
-
-  const management = Array.from(mgmtGroups.values())
+  const unassigned: CorporateUnassigned[] = Array.from(unGroups.values())
     .map((grp) => {
-      const p = buildParty(grp[0].person_name, grp);
-      p.people = undefined; // yönetimde kişi kırılımı yok
-      return p;
+      let total = 0;
+      const entries: CorporateEntry[] = grp
+        .map((p) => {
+          const amount = num(p.amount_try);
+          total += amount;
+          if (inMonth(p.daily_record.date) && inScope(p.daily_record.store_id)) month_total += amount;
+          return { id: p.id, date: iso(p.daily_record.date), amount, store_name: p.daily_record.store.name, person_name: p.person_name, gift_recipient_name: p.gift_recipient_name, note: p.note };
+        })
+        .sort((x, y) => x.date.localeCompare(y.date));
+      debt_total += total;
+      return { name: displayName(grp.map((g) => g.company_name?.trim() || g.person_name)), total: round2(total), entries };
     })
-    .sort((a, b) => b.year_total - a.year_total);
+    .sort((x, y) => y.total - x.total);
 
-  const staff_premium = Array.from(primGroups.values())
-    .map((grp) => {
-      const p = buildParty(grp[0].person_name, grp);
-      p.people = undefined;
-      return p;
-    })
-    .sort((a, b) => b.year_total - a.year_total);
-
-  // KPI toplamları — personel primi alışveriş borcu / kurumsal satış değildir, ayrı tutulur.
-  let month_total = 0, month_paid = 0, month_debt = 0, year_total = 0, year_debt = 0, entry_count = 0;
-  let staff_premium_month_total = 0, staff_premium_year_total = 0;
-  for (const r of rows) {
-    const amt = num(r.amount_try);
-    if (r.type === "staff_premium") {
-      staff_premium_year_total += amt;
-      if (r.inMonth) staff_premium_month_total += amt;
-      continue;
-    }
-    year_total += amt;
-    if (!r.is_paid) year_debt += amt;
-    if (r.inMonth) {
-      entry_count++;
-      month_total += amt;
-      if (r.is_paid) month_paid += amt;
-      else month_debt += amt;
-    }
-  }
+  const toPerson = (p: (typeof yearRaw)[number]): PersonRow => ({
+    id: p.id,
+    person_name: p.person_name,
+    gift_recipient_name: p.gift_recipient_name,
+    note: p.note,
+    amount: num(p.amount_try),
+    date: p.daily_record.date,
+    store_name: p.daily_record.store.name,
+    inMonth: inMonth(p.daily_record.date),
+  });
+  const management = buildPeople(yearRaw.filter((p) => p.type === "management").map(toPerson));
+  const staff_premium = buildPeople(yearRaw.filter((p) => p.type === "staff_premium").map(toPerson));
+  const sum = (ps: CorporateParty[], k: "month_total" | "year_total") => round2(ps.reduce((s, p) => s + p[k], 0));
 
   return {
     period_label: `${MONTH_LABELS[filter.month - 1]} ${filter.year}`,
     year: filter.year,
     month: filter.month,
-    companies,
+    filtered: !!storeIds,
+    accounts,
+    unassigned,
     management,
+    management_month_total: sum(management, "month_total"),
+    management_year_total: sum(management, "year_total"),
     staff_premium,
-    staff_premium_month_total,
-    staff_premium_year_total,
-    month_total,
-    month_paid,
-    month_debt,
-    year_total,
-    year_debt,
-    entry_count,
+    staff_premium_month_total: sum(staff_premium, "month_total"),
+    staff_premium_year_total: sum(staff_premium, "year_total"),
+    debt_total: round2(debt_total),
+    month_total: round2(month_total),
+    month_collected: round2(month_collected),
   };
 }

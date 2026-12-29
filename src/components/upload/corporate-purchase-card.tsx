@@ -10,7 +10,6 @@ import {
   Loader2,
   Trash2,
   Check,
-  Clock,
   Upload,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -505,16 +504,11 @@ export function CorporatePurchaseCard({
                     {formatDistanceToNow(r.created_at, { addSuffix: true, locale: tr })}
                   </div>
                 </div>
-                {/* Borç/Ödendi durumu — gösterim; işaretleme analiz sayfasında */}
-                <span
-                  className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium border ${
-                    r.is_paid
-                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                      : "bg-rose-50 text-rose-700 border-rose-200"
-                  }`}
-                >
-                  {r.is_paid ? <Check className="h-2.5 w-2.5" /> : <Clock className="h-2.5 w-2.5" />}
-                  {r.is_paid ? "Ödendi" : "Borç"}
+                {/* Borç takibi yöneticinin Kurumsal & Yönetim sayfasındadır (firma hesabı,
+                    29.12.2026); mağazaya yalnız kaydın işlendiği gösterilir. */}
+                <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium border bg-emerald-50 text-emerald-700 border-emerald-200">
+                  <Check className="h-2.5 w-2.5" />
+                  Kaydedildi
                 </span>
                 <Button
                   variant="ghost"

@@ -8,6 +8,7 @@ import { auditRouter } from "./audit";
 import { uploadRouter } from "./upload";
 import { cashAdvanceRouter } from "./cashAdvance";
 import { corporatePurchaseRouter } from "./corporatePurchase";
+import { corporateAccountRouter } from "./corporateAccount";
 import { invoicedExpenseRouter } from "./invoicedExpense";
 import { verificationRouter } from "./verification";
 import { giftVoucherRouter } from "./giftVoucher";
@@ -48,6 +49,7 @@ export const appRouter = router({
   upload: uploadRouter,
   cashAdvance: cashAdvanceRouter,
   corporatePurchase: corporatePurchaseRouter,
+  corporateAccount: corporateAccountRouter,
   invoicedExpense: invoicedExpenseRouter,
   verification: verificationRouter,
   giftVoucher: giftVoucherRouter,

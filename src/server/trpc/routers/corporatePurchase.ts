@@ -16,6 +16,7 @@ import {
   getOrCreateDailyRecord,
   assertPriorDaysLocked,
 } from "@/server/services/daily-record";
+import { findAccountFor } from "@/server/services/corporate-accounts";
 
 export const corporatePurchaseRouter = router({
   /** Bir mağaza+gün için kurumsal/yönetim alışverişleri. */
@@ -101,9 +102,15 @@ export const corporatePurchaseRouter = router({
 
       // TODO: çoklu para birimi desteklenirse FX dönüşümü; şimdilik TRY varsayımı.
       const amount_try = input.amount;
+      // Firma hesabı (sahibi, 29.12.2026): mağaza adı nasıl yazarsa yazsın
+      // ("kanerler serkan bey") ve türü yanlış seçse de, eşleşme sözcüğü tutan
+      // alışveriş firmanın hesabına düşer ve borcu orada birikir.
+      const company = input.type === "corporate" ? input.company_name ?? null : null;
+      const account_id = isStaffPremium ? null : await findAccountFor(ctx.prisma, company, input.person_name);
       return ctx.prisma.corporatePurchase.create({
         data: {
           upload_id: receiptUploadId,
+          account_id,
           daily_record_id: dr.id,
           type: input.type,
           // Şirket adı yalnızca kurumsal için anlamlı
@@ -156,7 +163,8 @@ export const corporatePurchaseRouter = router({
       data: {
         type: input.type,
         company_name: input.type === "corporate" ? row.company_name : null,
-        ...(input.type === STAFF_PREMIUM_TYPE ? { is_paid: true } : {}),
+        // Prim borç değildir ve firma hesabına bağlanmaz.
+        ...(input.type === STAFF_PREMIUM_TYPE ? { is_paid: true, account_id: null } : {}),
       },
     });
     await ctx.prisma.auditLog.create({

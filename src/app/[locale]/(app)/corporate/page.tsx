@@ -21,7 +21,7 @@ export default function CorporatePage() {
     <div>
       <PageHeader
         title="Kurumsal & Yönetim Alışverişi"
-        description="Anlaşmalı şirket (Kaner, Tip-İş...) ve yönetici/kişi alışverişlerinin kişi ve şirket bazında aylık + yıllık dökümü; kalan borçlar ile birlikte."
+        description="Firmaların alışverişi hesapta birikir, ödeme kaydedince borçtan düşer. Yönetim alışverişleri ve personel primi ayrı gösterilir."
       />
       <AnalyticsFilters value={sel} onChange={setSel} />
       <CorporateDashboard
