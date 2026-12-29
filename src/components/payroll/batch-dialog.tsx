@@ -25,6 +25,7 @@ type Row = {
   extras: number;
   deductions: number;
   net_remaining: number;
+  salary_remaining: number;
   due: number;
   has_bank_details: boolean;
   note: string | null;

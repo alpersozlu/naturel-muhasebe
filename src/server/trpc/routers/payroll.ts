@@ -892,6 +892,8 @@ export const payrollRouter = router({
         extras: number;
         deductions: number;
         net_remaining: number;
+        /** Yalnız maaştan kalan (Ödeme 1 bakiyesi) — prim / mesai girmez */
+        salary_remaining: number;
         due: number;
         has_bank_details: boolean;
         note: string | null;
@@ -947,6 +949,7 @@ export const payrollRouter = router({
           extras: l.calc.extras_total,
           deductions: l.calc.deductions_total,
           net_remaining: l.calc.net_remaining,
+          salary_remaining: l.calc.payment1_due,
           due: Math.round(due * 100) / 100,
           has_bank_details: l.has_bank_details,
           note: l.calc.flags.find((f) => f.level !== "info")?.text ?? null,
@@ -980,6 +983,7 @@ export const payrollRouter = router({
               extras: c.calc.extras_total,
               deductions: c.calc.deductions_total,
               net_remaining: c.calc.net_remaining,
+              salary_remaining: c.calc.payment1_due,
               due: c.calc.payment1_due,
               has_bank_details: c.has_bank_details,
               note: `${periodLabel(nk.year, nk.month)} maaşı — bir ay önceden ödenir`,

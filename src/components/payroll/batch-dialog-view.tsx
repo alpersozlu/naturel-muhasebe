@@ -28,6 +28,7 @@ export type ViewRow = {
   extras: number;
   deductions: number;
   net_remaining: number;
+  salary_remaining: number;
   due: number;
   has_bank_details: boolean;
   note: string | null;
@@ -70,6 +71,8 @@ export function BatchDialogView(p: BatchDialogViewProps) {
   const isGaranti = choice.channel === "garanti";
   const isPayment2 = choice.kind === "payment2";
   const isAdvance = choice.kind === "advance";
+  // Avans ve Ödeme 1 maaş pencereleridir: kalan sütunu primi katmaz (sahibi, 29.12.2026)
+  const salaryOnly = isAdvance || choice.kind === "payment1";
   // Ödeme 2 nakit: mağaza mağaza kaydedilir (sahibi, 05.10.2026)
   const perStore = isPayment2 && choice.channel === "cash";
 
@@ -175,7 +178,7 @@ export function BatchDialogView(p: BatchDialogViewProps) {
                     />
                     Herkes · {rows.length} kişi · {groups.length} mağaza
                   </label>
-                  <ColumnHeads isPayment2={isPayment2} />
+                  <ColumnHeads isPayment2={isPayment2} salaryOnly={salaryOnly} />
                 </div>
 
                 {groups.map((g) => {
@@ -231,6 +234,7 @@ export function BatchDialogView(p: BatchDialogViewProps) {
                             isGaranti={isGaranti}
                             isPayment2={isPayment2}
                             isAdvance={isAdvance}
+                            salaryOnly={salaryOnly}
                             onToggle={(v) => p.onToggle(r.line_id, v)}
                             onAmount={(v) => p.onAmount(r.line_id, v)}
                           />
@@ -271,20 +275,20 @@ export function BatchDialogView(p: BatchDialogViewProps) {
   );
 }
 
-/** Sütun düzeni: ad esnek, sayılar 6,5rem, tutar 9rem — kartlarda aynı. */
-const COLS = "sm:grid-cols-[1.25rem_minmax(11rem,1fr)_6rem_6rem_6rem_6.5rem_8.5rem]";
-const COLS_P2 = "sm:grid-cols-[1.25rem_minmax(11rem,1fr)_6rem_6rem_6.5rem_8.5rem]";
+/** Sütun düzeni: ad esnek, sayılar 6rem, kalan 7,5rem ("Maaştan kalan" başlığı sığsın), tutar 8,5rem — kartlarda aynı. */
+const COLS = "sm:grid-cols-[1.25rem_minmax(11rem,1fr)_6rem_6rem_6rem_7.5rem_8.5rem]";
+const COLS_P2 = "sm:grid-cols-[1.25rem_minmax(11rem,1fr)_6rem_6rem_7.5rem_8.5rem]";
 
-function ColumnHeads({ isPayment2 }: { isPayment2: boolean }) {
+function ColumnHeads({ isPayment2, salaryOnly }: { isPayment2: boolean; salaryOnly: boolean }) {
   const H = ({ children }: { children: React.ReactNode }) => (
-    <span className="hidden text-right text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:block">{children}</span>
+    <span className="hidden whitespace-nowrap text-right text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:block">{children}</span>
   );
   return (
     <>
       <H>{isPayment2 ? "Ekstra" : "Baz"}</H>
       {!isPayment2 ? <H>Avans</H> : null}
       <H>Kesinti</H>
-      <H>Net kalan</H>
+      <H>{salaryOnly ? "Maaştan kalan" : "Net kalan"}</H>
       <span className="pr-2 text-right text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Tutar</span>
     </>
   );
@@ -297,6 +301,7 @@ function PersonRow({
   isGaranti,
   isPayment2,
   isAdvance,
+  salaryOnly,
   onToggle,
   onAmount,
 }: {
@@ -306,10 +311,12 @@ function PersonRow({
   isGaranti: boolean;
   isPayment2: boolean;
   isAdvance: boolean;
+  salaryOnly: boolean;
   onToggle: (v: boolean) => void;
   onAmount: (v: number | undefined) => void;
 }) {
   const a = amount ?? 0;
+  const left = salaryOnly ? r.salary_remaining : r.net_remaining;
   const high = isAdvance && a > r.base * 0.5;
   const meta = [isGaranti ? r.bank_name : null, r.for_next_month ? "gelecek ayın maaşı" : null].filter(Boolean).join(" · ");
   const kolayDiff = isAdvance && r.kolayik_request != null && amount != null && Math.abs((amount ?? 0) - r.kolayik_request) > 0.5;
@@ -347,13 +354,13 @@ function PersonRow({
           <span>{isPayment2 ? "Ekstra" : "Baz"} {money(isPayment2 ? r.extras : r.base)}</span>
           {!isPayment2 && r.advances ? <span className="text-amber-800">Avans {money(r.advances)}</span> : null}
           {r.deductions ? <span className="text-rose-700">Kesinti −{money(r.deductions)}</span> : null}
-          <span className="text-foreground">Net {money(r.net_remaining)}</span>
+          <span className="text-foreground">{salaryOnly ? "Maaştan kalan" : "Net"} {money(left)}</span>
         </div>
       </div>
       <Num className="hidden sm:block">{money(isPayment2 ? r.extras : r.base)}</Num>
       {!isPayment2 ? <Num className={cn("hidden sm:block", r.advances && "text-amber-800")}>{r.advances ? money(r.advances) : "—"}</Num> : null}
       <Num className={cn("hidden sm:block", r.deductions && "text-rose-700")}>{r.deductions ? `−${money(r.deductions)}` : "—"}</Num>
-      <Num className="hidden font-semibold text-foreground sm:block">{money(r.net_remaining)}</Num>
+      <Num className="hidden font-semibold text-foreground sm:block">{money(left)}</Num>
       <div className="justify-self-end">
         <MoneyInput value={amount} onChange={onAmount} className={cn("h-9 w-32 text-right", high && "border-rose-400 focus-visible:ring-rose-400")} disabled={!checked} aria-label={`${r.full_name} tutar`} />
         {high ? <div className="mt-0.5 text-right text-[10px] text-rose-700">netin %50&apos;sinden fazla</div> : null}
