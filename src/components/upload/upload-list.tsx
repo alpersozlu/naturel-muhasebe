@@ -41,6 +41,7 @@ import type {
   Cheque,
 } from "@prisma/client";
 import { trpc } from "@/lib/trpc";
+import { isPosReportKindRefusal } from "@/lib/pos-report-kind";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -674,7 +675,7 @@ export function UploadList({ storeId, date }: { storeId: string; date: string })
                           await confirmDialog({
                             title: "Bu slip gün sonu olarak kabul edilsin mi?",
                             description:
-                              "Slipte 'ARA RAPOR' basılı görünüyor. Görsele bakıp günün kapanışı olduğundan eminseniz kabul edin; ara rapor kontrolü atlanarak yeniden okunur.",
+                              "Slip ara rapor / grup raporu olarak okundu. Görsele bakıp günün kapanışı olduğundan eminseniz kabul edin; bu kontrol atlanarak yeniden okunur.",
                             confirmLabel: "Gün sonu, kabul et",
                           })
                         ) {
@@ -1114,7 +1115,7 @@ function UploadRowItem({
             ) : null}
             {/* Nebim cross-check rejections: the photo may be right and the
                 bridge wrong (a cancelled document). Admin decides. */}
-            {onAcceptDayEnd && upload.type === "pos_slip" && upload.error_message.includes("ARA RAPOR") ? (
+            {onAcceptDayEnd && upload.type === "pos_slip" && isPosReportKindRefusal(upload.error_message) ? (
               <button
                 type="button"
                 onClick={onAcceptDayEnd}

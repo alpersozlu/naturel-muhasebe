@@ -26,6 +26,7 @@ import { assessChequeAmount, assessChequeCurrency, assessChequeDate, assessChequ
 import { reconcileExpenseAmount } from "./expense-amount";
 import { expenseFxRate } from "./expense-fx";
 import { fxToTry } from "@/lib/fx-cash";
+import { classifyPosReport, POS_GROUP_REPORT_MESSAGE, POS_INTERIM_MESSAGE } from "@/lib/pos-report-kind";
 import {
   parseMaviSapBuffer,
   pickDay,
@@ -374,18 +375,13 @@ async function runPosSlip(upload: Upload, buffer: Buffer, cachedRaw?: unknown): 
   //    as title), and calls itemised day-end slips interim; a printed
   //    closing line ("GRUP BAŞARILI", "GÜNSONU …", "MUTABAKAT") is what a
   //    day-end has and an interim slip does not.
-  const printed = `${parsed.interim_marker ?? ""} ${parsed.title_text ?? ""}`;
-  const printedInterim = /\bARA\s*RAPOR|\bX\s*RAPOR/i.test(printed);
-  const closing = `${parsed.day_end_marker ?? ""} ${parsed.title_text ?? ""}`;
-  const printedDayEnd =
-    !/ARA\s*RAPOR/i.test(parsed.day_end_marker ?? "") &&
-    /GRUP\s*BA[ŞS]ARILI|GRUP\s*KAPAMA|G[ÜU]N\s*SONU|MUTABAKAT|ALACAK\s*KAYDED|TAMAMLANMI|BATCH\s*KAPAT/i.test(closing);
+  // The decision itself lives in classifyPosReport (src/lib/pos-report-kind.ts),
+  // which also refuses an İş Bankası "GRUP RAPORU" that carries no closing
+  // line (owner, 29.12.2026 — Derimod Girne 17.12.2026).
   const skipInterim = (upload.user_meta_json as { skip_interim_check?: boolean } | null)?.skip_interim_check;
-  const interim = printedInterim || (parsed.report_kind === "ara_rapor" && !printedDayEnd);
-  if (interim && !skipInterim) {
-    throw new Error(
-      "Bu bir ARA RAPOR — gün sonu raporu değil. Ara rapor günü kapatmaz, yalnızca o saate kadarki tutarı gösterir. POS cihazından GÜN SONU alın ve o slibi yükleyin."
-    );
+  const verdict = classifyPosReport(parsed);
+  if (verdict !== "day_end" && !skipInterim) {
+    throw new Error(verdict === "group_report" ? POS_GROUP_REPORT_MESSAGE : POS_INTERIM_MESSAGE);
   }
   parsed.date = await assertDateMatch(
     upload,

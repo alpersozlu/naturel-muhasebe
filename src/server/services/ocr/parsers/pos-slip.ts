@@ -13,7 +13,7 @@ import {
   POS_SLIP_SYSTEM_PROMPT,
   POS_SLIP_USER_PROMPT,
 } from "../prompts/pos-slip";
-import { CARDPLUS, mentionsCardplus } from "@/lib/bank-names";
+import { CARDPLUS, IS_BANKASI, canonicalBankName, mentionsCardplus, mentionsMaxipuan } from "@/lib/bank-names";
 
 /**
  * Fills an unread bank with CardPlus when the section's own rows name it. On
@@ -29,6 +29,21 @@ export function fillCardplusBank(
     if (s.bank_name.trim() !== "") continue;
     const texts = [...(s.breakdown ?? []).map((b) => b.label), ...(sections.length === 1 ? slipTexts : [])];
     if (mentionsCardplus(texts)) s.bank_name = CARDPLUS;
+  }
+}
+
+/**
+ * A section whose own rows print "MAXİPUAN" is an İş Bankası (Maximum) close,
+ * whatever bank the reading put on it. Unlike the terminal-history fill this
+ * DOES replace a read name: the rows are printed by the device itself, while
+ * the "bank" may come from the pre-printed paper roll (Derimod Girne
+ * 17.12.2026: a CardPlus-branded roll in the İş Bankası device → "CardPlus").
+ * Only the section's own rows count, so a shared strip keeps its blocks apart.
+ */
+export function fixIsBankFromRows(sections: Array<{ bank_name: string; breakdown?: Array<{ label: string }> | null }>): void {
+  for (const s of sections) {
+    if (canonicalBankName(s.bank_name) === canonicalBankName(IS_BANKASI)) continue;
+    if (mentionsMaxipuan((s.breakdown ?? []).map((b) => b.label))) s.bank_name = IS_BANKASI;
   }
 }
 
@@ -118,6 +133,7 @@ export async function parsePosSlip(opts: {
   );
 
   fillCardplusBank(out.sections, [out.title_text, out.day_end_marker]);
+  fixIsBankFromRows(out.sections);
 
   // A torn Optimum + Yapı Kredi strip: the Yapı Kredi piece ends with the
   // "ÖZET RAPORU" that repeats Koopbank's total, and the model — even while

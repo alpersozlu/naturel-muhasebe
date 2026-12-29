@@ -40,6 +40,20 @@ export function mentionsCardplus(texts: Array<string | null | undefined>): boole
   return texts.some((t) => !!t && isCardplus(t.toLocaleLowerCase("tr")));
 }
 
+/** İş Bankası fişlerinin kayıtlardaki yazılışı. */
+export const IS_BANKASI = "Türkiye İş Bankası";
+
+/**
+ * "MAXİPUAN KUL." / "MAXİPUAN KUL.İPT" satırları yalnız İş Bankası (Maximum)
+ * cihazının gün sonu dökümünde basılır. Ölçüldü 29.12.2026: bu satırı taşıyan
+ * 536 fişin 534'ü İş Bankası okunmuş; kalan ikisi yanlış bankaya yazılmıştı —
+ * Derimod Girne 17.12.2026 "CardPlus" (cihaza CardPlus baskılı kâğıt rulosu
+ * takılmış, arkadaki logo okunmuş) ve Mavi Girne 10.10.2026 "Nova Bank".
+ */
+export function mentionsMaxipuan(texts: Array<string | null | undefined>): boolean {
+  return texts.some((t) => !!t && /max[iı]\s*puan/.test(t.toLocaleLowerCase("tr")));
+}
+
 /** "CardPlus / Nova Bank" → "Nova Bank"; plain "CardPlus" or another bank → null. */
 export function cardplusVia(raw: string | null | undefined): string | null {
   const name = (raw ?? "").trim();
