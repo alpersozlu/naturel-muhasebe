@@ -98,6 +98,10 @@ export type LedgerPurchase = {
   gift_recipient_name: string | null;
   note: string | null;
   has_receipt: boolean;
+  /** Mağazanın satış dosyasında bulunan fişin numarası (Mavi) */
+  receipt_ref?: string | null;
+  /** O fişteki ürün satırı sayısı */
+  line_count?: number | null;
   created_at?: string;
 };
 

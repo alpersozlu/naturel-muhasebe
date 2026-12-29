@@ -186,6 +186,98 @@ const REQUIRED: Array<{ key: string; label: string }> = [
   { key: "kartuş kart", label: "Kartuş Kart" },
 ];
 
+/** Bir fişin tek ürün satırı (Kurumsal sayfasındaki "ne aldılar" dökümü). */
+export type SapReceiptLine = {
+  seq: number | null;
+  code: string;
+  name: string;
+  size: string | null;
+  qty: number;
+  /** Etiket (birim) fiyatı */
+  unit_price: number | null;
+  /** Satırın toplam indirimi */
+  discount: number | null;
+  /** Satırın ödenen tutarı (KDV dahil) */
+  net: number;
+};
+
+export type SapReceiptDetail = {
+  ref: string;
+  customer_name: string | null;
+  salesperson: string | null;
+  lines: SapReceiptLine[];
+};
+
+/**
+ * Tek bir fişin ürün satırlarını dosyadan çıkarır (sahibi, 29.12.2026:
+ * "tek tek alışverişlerini de görebileyim, ne aldılar ne zaman aldılar").
+ * Dosyada fiş yoksa ya da ürün kolonları yoksa null döner.
+ *
+ * Ürün adı "JAKE Classic Denim Koyu Mavi, 32, 28" biçimindedir; sondaki beden
+ * tekrarı ("32/28" ayrıca Beden kolonunda) addan düşülür. Müşteri adı yalnız
+ * fişin ilk satırında yazar.
+ */
+export function extractSapReceiptDetail(buffer: Buffer, ref: string): SapReceiptDetail | null {
+  const wb = XLSX.read(buffer, { type: "buffer", cellDates: false });
+  const sheetName = wb.SheetNames[0];
+  if (!sheetName) return null;
+  const aoa = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName]!, { header: 1, defval: null, raw: true });
+  let headerAt = -1;
+  for (let i = 0; i < Math.min(aoa.length, 10); i++) {
+    const keys = (aoa[i] ?? []).map(normHeader);
+    if (keys.includes("referans no") && keys.includes("net tutar")) {
+      headerAt = i;
+      break;
+    }
+  }
+  if (headerAt === -1) return null;
+  const keys = (aoa[headerAt] ?? []).map(normHeader);
+  const col = (k: string) => keys.indexOf(k);
+  const cRef = col("referans no");
+  const cNet = col("net tutar");
+  const cMaterial = col("malzeme");
+  const cName = col("adı");
+  if (cName < 0) return null;
+  const cSize = col("beden");
+  const cPrice = col("fiyat");
+  const cDisc = col("satış iskontosu");
+  const cCustomer = col("müşteri adı");
+  const cRep = col("satış temsilcisi adı");
+  const qtyCols = keys.map((k, i) => (k === "miktar" ? i : -1)).filter((i) => i >= 0);
+  const cQty = qtyCols.length ? qtyCols[qtyCols.length - 1]! : -1; // satır adedi sondaki "Miktar"
+  const cSeq = [col("sıra no"), col("sirano"), col("sıra no.")].find((c) => c >= 0) ?? -1;
+
+  const lines: SapReceiptLine[] = [];
+  let customer: string | null = null;
+  let rep: string | null = null;
+  for (const row of aoa.slice(headerAt + 1)) {
+    if (!row || toStr(row[cRef]) !== ref) continue;
+    if (!customer && cCustomer >= 0) customer = toStr(row[cCustomer]) || null;
+    if (!rep && cRep >= 0) rep = toStr(row[cRep]) || null;
+    const size = cSize >= 0 ? toStr(row[cSize]) || null : null;
+    let name = toStr(row[cName]);
+    if (size) {
+      const suffix = `, ${size.split("/").join(", ")}`;
+      if (name.endsWith(suffix)) name = name.slice(0, -suffix.length);
+    }
+    if (!name) continue;
+    const num = (c: number) => (c >= 0 && row[c] !== null && row[c] !== "" ? toNum(row[c]) : null);
+    lines.push({
+      seq: num(cSeq),
+      code: cMaterial >= 0 ? toStr(row[cMaterial]) : "",
+      name,
+      size,
+      qty: num(cQty) ?? 1,
+      unit_price: num(cPrice),
+      discount: num(cDisc),
+      net: toNum(row[cNet]),
+    });
+  }
+  if (lines.length === 0) return null;
+  lines.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  return { ref, customer_name: customer, salesperson: rep, lines };
+}
+
 export function parseMaviSapBuffer(buffer: Buffer): ParsedDealerReport {
   // cellDates:false → dates stay Excel serials; see parseDay.
   const wb = XLSX.read(buffer, { type: "buffer", cellDates: false });

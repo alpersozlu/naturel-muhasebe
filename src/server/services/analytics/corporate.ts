@@ -2,6 +2,7 @@ import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import type { AnalyticsFilter } from "@/lib/zod-schemas/analytics";
 import { buildLedger, normalizeName, type LedgerRow } from "@/lib/corporate/accounts";
+import { findMaviReceipts } from "@/server/services/corporate-purchase-detail";
 
 /**
  * KURUMSAL & YÖNETİM ALIŞVERİŞİ analizi.
@@ -157,6 +158,7 @@ export async function corporateSummary(prisma: PrismaClient, filter: AnalyticsFi
     is_paid: true,
     note: true,
     upload_id: true,
+    upload: { select: { parsed_data_json: true } },
     created_at: true,
     daily_record: { select: { date: true, store_id: true, store: { select: { name: true } } } },
   } as const;
@@ -182,6 +184,20 @@ export async function corporateSummary(prisma: PrismaClient, filter: AnalyticsFi
 
   let debt_total = 0, month_total = 0, month_collected = 0;
 
+  // Firma alışverişlerinin satış dosyasındaki fişi (fiş no + kalem sayısı) — tek sorgu.
+  // Fiş bulunamazsa satır yine görünür; yalnız fiş no boş kalır.
+  const receipts = await findMaviReceipts(
+    prisma,
+    accountsRaw.flatMap((a) =>
+      a.purchases
+        .filter((p) => p.upload_id)
+        .map((p) => {
+          const no = (p.upload?.parsed_data_json as { invoice_no?: unknown } | null)?.invoice_no;
+          return { id: p.id, store_id: p.daily_record.store_id, date: p.daily_record.date, amount: num(p.amount_try), ocr_no: typeof no === "string" || typeof no === "number" ? String(no) : null };
+        })
+    )
+  ).catch(() => new Map<string, { ref: string; line_count: number }>());
+
   const accounts: CorporateAccountSummary[] = accountsRaw.map((a) => {
     const ledger = buildLedger(
       a.purchases.map((p) => ({
@@ -194,6 +210,8 @@ export async function corporateSummary(prisma: PrismaClient, filter: AnalyticsFi
         gift_recipient_name: p.gift_recipient_name,
         note: p.note,
         has_receipt: !!p.upload_id,
+        receipt_ref: receipts.get(p.id)?.ref ?? null,
+        line_count: receipts.get(p.id)?.line_count ?? null,
         created_at: p.created_at.toISOString(),
       })),
       a.payments.map((p) => ({

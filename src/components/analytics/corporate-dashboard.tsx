@@ -6,9 +6,15 @@ import { trpc } from "@/lib/trpc";
 import { Card, CardContent } from "@/components/ui/card";
 import { ChartSkeleton } from "@/components/shared/skeleton";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { CorporateDashboardView, type AccountInput, type PaymentInput } from "./corporate-dashboard-view";
+import { CorporateDashboardView, type AccountInput, type ItemsLoader, type PaymentInput } from "./corporate-dashboard-view";
 
 const TRY2 = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Alışverişin ürün dökümü yalnız satır açılınca istenir (satış dosyası okunur, ~2-3 sn). */
+const PurchaseItems: ItemsLoader = ({ purchaseId, children }) => {
+  const q = trpc.corporatePurchase.detail.useQuery({ id: purchaseId }, { staleTime: 10 * 60_000, retry: 1 });
+  return <>{children({ loading: q.isLoading, error: q.error?.message ?? null, data: q.data ?? null })}</>;
+};
 
 /**
  * KURUMSAL & YÖNETİM sayfası — veri ve işlemler. Görünüm
@@ -89,6 +95,7 @@ export function CorporateDashboard({
     <CorporateDashboardView
       data={data}
       busy={busy}
+      ItemsLoader={PurchaseItems}
       onAddPayment={onAddPayment}
       onSaveAccount={onSaveAccount}
       onAssign={(purchase_ids, account_id) =>

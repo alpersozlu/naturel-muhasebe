@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/server/services/storage", () => ({ createSignedReadUrl: async () => null, downloadFromStorage: async () => Buffer.alloc(0) }));
 
 import { corporateSummary } from "@/server/services/analytics/corporate";
 import { corporatePurchaseTypeLabel, corporatePurchaseFormSchema } from "@/lib/zod-schemas/corporate-purchase";
@@ -60,6 +61,7 @@ const db = (rows: Row[], accounts: Account[] = []) =>
           .filter((r) => (typeof where.type === "string" ? r.type === where.type : where.type.in.includes(r.type)))
           .filter((r) => !where.daily_record || (r.daily_record.date >= where.daily_record.date.gte && r.daily_record.date < where.daily_record.date.lt)),
     },
+    maviReceipt: { findMany: async () => [] },
     store: { findMany: async () => [] },
   }) as unknown as PrismaClient;
 

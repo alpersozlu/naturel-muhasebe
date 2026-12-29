@@ -16,7 +16,9 @@ import {
   getOrCreateDailyRecord,
   assertPriorDaysLocked,
 } from "@/server/services/daily-record";
+import { z } from "zod";
 import { findAccountFor } from "@/server/services/corporate-accounts";
+import { loadPurchaseDetail } from "@/server/services/corporate-purchase-detail";
 
 export const corporatePurchaseRouter = router({
   /** Bir mağaza+gün için kurumsal/yönetim alışverişleri. */
@@ -149,6 +151,16 @@ export const corporatePurchaseRouter = router({
         data: { is_paid: input.is_paid },
       });
     }),
+
+  /**
+   * Alışverişin ürün dökümü (yalnız yönetici, salt okunur): Mavi'de satış
+   * dosyasındaki fişten, Derimod'da Nebim satırlarından.
+   */
+  detail: adminProcedure.input(z.object({ id: z.string().uuid() })).query(async ({ ctx, input }) => {
+    const d = await loadPurchaseDetail(ctx.prisma, input.id);
+    if (!d) throw new TRPCError({ code: "NOT_FOUND" });
+    return d;
+  }),
 
   /**
    * Kaydın türünü değiştir (yalnız yönetici; kilitli günde de). Kasa hesabı
