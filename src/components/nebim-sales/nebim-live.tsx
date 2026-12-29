@@ -410,7 +410,7 @@ export function NebimLive() {
   const mapRef = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
 
-  // Yeni satışta kasa sesi (düğmeyle açılır).
+  // Yeni satışta kasa sesi: varsayılan açık, düğmeyle kapatılır (sahibi, 29.12.2026).
   const sound = useSaleSound();
   const playSound = useRef(sound.play);
   playSound.current = sound.play;
@@ -516,7 +516,7 @@ export function NebimLive() {
             onClick={() => void sound.toggle()}
             {...{ [SOUND_TOGGLE_ATTR]: "" }}
             aria-pressed={soundOn}
-            title={soundOn ? "Yeni satışta kasa sesi çalar" : "Yeni satışta kasa sesi çalsın"}
+            title={soundOn ? "Yeni satışta kasa sesi çalar — kapatmak için basın" : sound.enabled ? "Tarayıcı sesi henüz başlatmadı — bir kez basın" : "Ses kapalı — açmak için basın"}
             className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
               soundOn ? "border-amber-400/60 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20" : "border-white/15 text-slate-200 hover:bg-white/10"
             }`}

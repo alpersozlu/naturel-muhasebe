@@ -7,9 +7,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * (sahibi, 26.12.2026). Ses dosyası yoktur; tarayıcıda üretilir: kısa bir
  * çekmece tıkırtısı, ardından zil, ardından birkaç bozuk para çınlaması.
  *
- * Tarayıcılar, kullanıcı sayfaya bir kez dokunmadan ses çalmaya izin vermez.
- * Bu yüzden ses bir DÜĞMEYLE açılır; tercih cihazda saklanır, ama sayfa
- * yeniden açılınca ilk dokunuşa kadar yine susar (düğme bunu söyler).
+ * SES VARSAYILAN OLARAK AÇIKTIR (sahibi, 29.12.2026): ekran açık olduğu sürece
+ * her satışta çalar; düğmeyle elle kapatılır ve bu tercih cihazda saklanır
+ * (kapatan cihazda kapalı kalır, yeniden açana kadar).
+ *
+ * Tarayıcı sınırı: siteyle hiç etkileşim olmamış bir sekmede tarayıcı sesi
+ * kendiliğinden başlatmayabilir. O durumda sayfaya ilk dokunuşta ses hazır
+ * olur; düğme o ana kadar "Ses için dokunun" yazar.
  */
 
 const outputs = new WeakMap<BaseAudioContext, GainNode>();
@@ -112,55 +116,89 @@ export const SOUND_TOGGLE_ATTR = "data-sound-toggle";
 
 type AudioCtor = typeof AudioContext;
 
+/** Saklı tercih: yalnız elle kapatılmışsa ("0") kapalıdır; hiç dokunulmamışsa açıktır. */
+export function soundPrefOn(stored: string | null): boolean {
+  return stored !== "0";
+}
+
 /**
  * Sesin açık / kapalı durumu ve çalma işlevi.
- * - `enabled`: kullanıcı sesi açtı mı (cihazda saklanır).
- * - `ready`: tarayıcı şu an çalmaya izin veriyor mu (sayfaya dokunulmuş mu).
+ * - `enabled`: ses açık mı (varsayılan açık; elle kapatılınca cihazda saklanır).
+ * - `ready`: tarayıcı şu an çalmaya izin veriyor mu.
  */
 export function useSaleSound() {
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabled] = useState(true);
   const [ready, setReady] = useState(false);
   const ctxRef = useRef<AudioContext | null>(null);
-  const enabledRef = useRef(false);
+  const enabledRef = useRef(true);
   enabledRef.current = enabled;
 
-  /** Yalnız bir kullanıcı hareketi içinde çağrılır. */
-  const unlock = useCallback(async (): Promise<AudioContext | null> => {
+  /** Ses bağlamını (yoksa) kurar; durumu değiştikçe `ready` güncellenir. */
+  const ensure = useCallback((): AudioContext | null => {
+    if (ctxRef.current) return ctxRef.current;
     const Ctor: AudioCtor | undefined =
       window.AudioContext ?? (window as unknown as { webkitAudioContext?: AudioCtor }).webkitAudioContext;
     if (!Ctor) return null;
-    const ctx = ctxRef.current ?? new Ctor();
+    const ctx = new Ctor();
+    ctx.onstatechange = () => setReady(ctx.state === "running");
     ctxRef.current = ctx;
+    return ctx;
+  }, []);
+
+  /** Kullanıcı hareketi içinde çağrılır: bağlamı başlatır ve başladığını bekler. */
+  const unlock = useCallback(async (): Promise<AudioContext | null> => {
+    const ctx = ensure();
+    if (!ctx) return null;
     if (ctx.state !== "running") await ctx.resume().catch(() => undefined);
     setReady(ctx.state === "running");
     return ctx.state === "running" ? ctx : null;
-  }, []);
+  }, [ensure]);
 
-  // Saklı tercih: açık bırakılmışsa ilk dokunuşta ses kendiliğinden hazır olur.
+  /**
+   * Dokunuş beklemeden dener. Tarayıcı izin veriyorsa ses hemen hazırdır;
+   * vermiyorsa bağlam askıda kalır (resume() o zaman sonuçlanmayabilir, bu
+   * yüzden BEKLENMEZ) ve ilk dokunuşta açılır.
+   */
+  const tryStart = useCallback(() => {
+    const ctx = ensure();
+    if (!ctx) return;
+    if (ctx.state !== "running") void ctx.resume().catch(() => undefined);
+    setReady(ctx.state === "running");
+  }, [ensure]);
+
+  // Açılışta: elle kapatılmadıysa sesi kendiliğinden başlat.
   useEffect(() => {
-    let on = false;
+    let on = true;
     try {
-      on = window.localStorage.getItem(PREF_KEY) === "1";
+      on = soundPrefOn(window.localStorage.getItem(PREF_KEY));
     } catch {
-      on = false;
+      on = true;
     }
+    setEnabled(on);
     if (!on) return;
-    setEnabled(true);
-    // Ses düğmesinin kendisine basılıyorsa karışma: onu düğme yönetir
-    // (yoksa aynı dokunuş önce açar, düğme de "açıktı" sanıp kapatır).
+    tryStart();
+    // Tarayıcı izin vermediyse ilk dokunuş açar. Ses düğmesinin kendisine
+    // basılıyorsa karışma: onu düğme yönetir (yoksa aynı dokunuş önce açar,
+    // düğme de "açıktı" sanıp kapatır).
     const first = (e: Event) => {
       if (e.target instanceof Element && e.target.closest(`[${SOUND_TOGGLE_ATTR}]`)) return;
       window.removeEventListener("pointerdown", first);
       window.removeEventListener("keydown", first);
       void unlock();
     };
+    // Uzun süre açık kalan ekranda tarayıcı sesi askıya alırsa geri getir.
+    const visible = () => {
+      if (document.visibilityState === "visible" && enabledRef.current) tryStart();
+    };
     window.addEventListener("pointerdown", first);
     window.addEventListener("keydown", first);
+    document.addEventListener("visibilitychange", visible);
     return () => {
       window.removeEventListener("pointerdown", first);
       window.removeEventListener("keydown", first);
+      document.removeEventListener("visibilitychange", visible);
     };
-  }, [unlock]);
+  }, [tryStart, unlock]);
 
   useEffect(
     () => () => {
@@ -170,7 +208,10 @@ export function useSaleSound() {
     [],
   );
 
-  /** Düğme: açarken bir kez örnek çalar (kullanıcı sesi duysun, düzeyi ayarlasın). */
+  /**
+   * Düğme: açıkken basılırsa kapatır; kapalıyken ya da tarayıcı henüz izin
+   * vermemişken basılırsa açar ve bir kez örnek çalar (düzeyi duysun diye).
+   */
   const toggle = useCallback(async () => {
     const next = !(enabledRef.current && ctxRef.current?.state === "running");
     setEnabled(next);
