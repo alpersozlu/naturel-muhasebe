@@ -25,10 +25,14 @@ describe("25–31 Aralık: Toplam Z = günün satışı", () => {
     expect(zSalesMismatch(rows(100_000, 0, 150_000), "2026-12-24")).toBeNull();
   });
 
-  it("eşitse ve bir liraya kadar yuvarlama farkında geçer (Z tam liraya kesilir)", () => {
+  it("eşitse ve beş liraya kadar yuvarlama farkında geçer (Z tam liraya kesilir)", () => {
     expect(zSalesMismatch(rows(626_216, 0, 626_216.44), "2026-12-25")).toBeNull();
     expect(zSalesMismatch(rows(62_715, 0, 62_714.71), "2026-12-25")).toBeNull();
     expect(zSalesMismatch(rows(100_001, 0, 100_000), "2026-12-26")).toBeNull();
+    // Sahibi 30.12.2026: Derimod Mağusa 29.12 — kart fiş fiş tam lira çekilir, 1,14 TL birikti
+    expect(zSalesMismatch(rows(280_610, 0, 280_608.86), "2026-12-29")).toBeNull();
+    expect(zSalesMismatch(rows(100_005, 0, 100_000), "2026-12-30")).toBeNull();
+    expect(zSalesMismatch(rows(99_995, 0, 100_000), "2026-12-30")).toBeNull();
   });
 
   it("Z eksikse yakalar (Mavi Lefkoşa 25.12)", () => {
@@ -58,7 +62,8 @@ describe("25–31 Aralık: Toplam Z = günün satışı", () => {
     expect(zSalesMismatch([{ label: "POS" }] as never, "2026-12-27")).toBeNull();
   });
 
-  it("bir liranın hemen üstündeki fark geçmez", () => {
-    expect(zSalesMismatch(rows(99_998.9, 0, 100_000), "2026-12-29")?.diff).toBe(-1.1);
+  it("beş liranın hemen üstündeki fark geçmez", () => {
+    expect(zSalesMismatch(rows(99_994.9, 0, 100_000), "2026-12-29")?.diff).toBe(-5.1);
+    expect(zSalesMismatch(rows(100_005.1, 0, 100_000), "2026-12-29")?.diff).toBe(5.1);
   });
 });

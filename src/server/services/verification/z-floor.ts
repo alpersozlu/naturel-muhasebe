@@ -57,12 +57,15 @@ export function zBelowVisa(rows: Row[]): ZFloorShortfall | null {
  * Kararlar (sahibi, aynı gün): her gün ayrı ayrı (günler arası telafi yok),
  * tutmazsa mağaza günü kilitleyemez, yedi mağazanın hepsi. Yönetici, Visa
  * kuralındaki gibi, onay vererek yine de kapatabilir.
- * Pay 1,00 TL: mağazalar Z'yi tam liraya keser (25.12 Derimod Lefkoşa
- * 626.216,00 ↔ 626.216,44).
+ * Pay 5,00 TL (sahibi, 30.12.2026; önce 1,00 idi): mağazalar Z'yi tam liraya
+ * keser (25.12 Derimod Lefkoşa 626.216,00 ↔ 626.216,44), kart ödemeleri de
+ * cihazdan fiş fiş tam lira çekilir — yuvarlama gün içinde birikir. Derimod
+ * Mağusa 29.12.2026: Z 280.610,00 ↔ satış 280.608,86, fark 1,14 TL yüzünden
+ * gün kilitlenemedi (kart 1,07 + nakit 0,07 yuvarlama).
  */
 export const Z_EQUAL_FROM = "2026-12-25";
 export const Z_EQUAL_TO = "2026-12-31";
-export const Z_EQUAL_TOLERANCE_TL = 1;
+export const Z_EQUAL_TOLERANCE_TL = 5;
 
 /** Gün (ya da birleşik günlerin aralığı) kural dönemine giriyor mu. Tarihler YYYY-AA-GG. */
 export function zMustEqualSales(startIso: string, endIso: string = startIso): boolean {
